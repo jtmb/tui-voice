@@ -12,7 +12,9 @@ In particular:
 
 - The voice button stays in the **bottom footer**. Do not move it to the composer,
   a dialog, or a floating overlay.
-- Dictation **types into the message box** and never sends automatically.
+- Dictation **types into the message box** and never sends automatically. The
+  only exception is Live Conversation, and only while it is explicitly On (see
+  `rules.md`).
 - Dictation is manual on/off: pauses and long turns must not auto-stop it.
 - Recording works while a reply is running; transcribe immediately and queue the
   draft until the message box returns.
@@ -20,10 +22,14 @@ In particular:
   `🔊` / `🔇` footer button next to Voice toggles the same setting and
   stops current playback; unmuting resumes the interrupted reply. It must remain
   functional and local.
-- Voice settings use a native-sized OpenCode dialog with the active theme, not a
-  custom full-screen route.
-- Load globally from `~/.config/opencode/cli.json`; survive a TUI restart.
-- Local only: no cloud STT/TTS, no TV/ADB, no upload.
+- Voice settings use the native OpenCode Settings page on Desktop and stay in
+  the native-sized themed dialog on the TUI.
+- Load globally from `~/.config/opencode/plugins/` (auto-discovered) or an
+  explicit `~/.config/opencode/cli.json` entry when the checkout lives
+  elsewhere; never both. Survive a TUI restart.
+- Speech is local: no cloud STT/TTS, no audio upload, no TV/ADB. The Live
+  conversation model may be the model already selected in OpenCode, including a
+  cloud model; the UI says so when it is remote (see `rules.md`).
 
 ## Scope
 
@@ -37,23 +43,27 @@ repository is assumed and all product/UI names here are `tui-voice` / `tui.voice
 | Item | Value |
 | --- | --- |
 | Repository | this checkout (`~/repos/tui-voice` here) |
-| Plugin loader | `~/.config/opencode/cli.json` → this checkout |
+| Plugin loader | `~/.config/opencode/plugins/` auto-discovery, or `~/.config/opencode/cli.json` for a checkout elsewhere |
 | Entrypoint | `./tui` → `tui.tsx` |
 | Helper | `voice_helper.py` |
 | Configuration | env vars, then `~/.config/tui-voice/config.json`, then `~/.local/share/tui-voice` (`voice_config.py`) |
 | Speech models | Installed by `setup_stack.py` into `service/` and `voice/` (pinned models, three venvs) |
 | Speech service | `service` setting: directory providing `web_voice.py` and `.venv` |
 | Voice directory | `voice` setting: models, `asr-worker.py`, `.asr-venv`, `.venv` |
-| Python | `TUI_VOICE_PYTHON`, then `service/.venv/bin/python`, then `python3` |
-| Warm ASR / TTS Python | `voice/.asr-venv/bin/python` and `voice/.venv/bin/python` |
-| ffmpeg | Auto-installed for the detected OS (`platform_deps.py`); WSL2 uses WinGet, Linux the distro manager (override `TUI_VOICE_FFMPEG`) |
-| Playback tool | Linux: `pw-play`/`paplay`/`aplay`/`ffplay` auto-detected (override `TUI_VOICE_PLAYER`) |
-| Microphone | Automatic; override `TUI_VOICE_MIC` |
-| Error log | `~/.local/state/tui-voice/voice.log` (override `TUI_VOICE_LOG_DIR`) |
-| Platform | WSL2 (Windows microphone/speakers) or native Linux (PipeWire/PulseAudio, ALSA fallback) |
+| Python | `TUI_VOICE_PYTHON`, then `service/.venv/bin/python` (`Scripts\python.exe` on Windows), then `python3` (`python` on Windows) |
+| Warm ASR / TTS Python | `voice/.asr-venv/bin/python` and `voice/.venv/bin/python` (`Scripts\python.exe` on Windows) |
+| ffmpeg | Auto-installed for the detected OS (`platform_deps.py`); Windows downloads the pinned SHA-256 build into `%LOCALAPPDATA%\tui-voice\tools` without admin, WSL2 uses WinGet, Linux the distro manager (override `TUI_VOICE_FFMPEG`) |
+| Playback tool | Windows: PowerShell `Media.SoundPlayer`; Linux: `pw-play`/`paplay`/`aplay`/`ffplay` auto-detected (override `TUI_VOICE_PLAYER` on both) |
+| Microphone | Automatic; dshow on Windows/WSL2, PulseAudio/ALSA on Linux; override `TUI_VOICE_MIC` |
+| Error log | `~/.local/state/tui-voice/voice.log` (`%LOCALAPPDATA%\tui-voice\state\voice.log` on Windows; override `TUI_VOICE_LOG_DIR`) |
+| Platform | Native Windows x64, WSL2, or native Linux (PipeWire/PulseAudio, ALSA fallback) |
 
 Services do not auto-start. The plugin needs the configured stack's
 interpreters/models and a local `ffmpeg`.
+
+On Windows use `python` or `py -3` for the commands below. Worker IPC is an
+AF_UNIX socket on POSIX and a loopback+token descriptor on Windows; both stay
+on this machine.
 
 ## Repository map
 
@@ -67,7 +77,7 @@ voice_config.py         Portable settings: stack dirs, interpreters, audio overr
 platform_deps.py        OS detection and audio package installation
 setup_stack.py          Downloads models, creates venvs, writes the stack adapters
 stack/                  Adapter sources installed into the stack (web_voice, asr-worker, voices)
-tts_worker.py           Persistent local Kokoro worker (AF_UNIX, no cloud)
+tts_worker.py           Persistent local Kokoro worker (local IPC, no cloud)
 README.md               Product page for users (not documentation)
 INSTALL.md              Install guide: global vs project-local plugin scope
 rules.md                Current product contract
@@ -107,10 +117,14 @@ python3 setup_stack.py --install --selftest
 
 # Local voice helper checks (the helper runs in the stack interpreter)
 python3 voice_helper.py devices
-$(python3 voice_config.py --python) voice_helper.py \
+# Substitute <python> using the platform mapping in README.md.
+"$(<python> voice_config.py --python)" voice_helper.py \
   transcribe --wav /path/to/16k-mono.wav
 python3 voice_helper.py warm --status
 python3 voice_helper.py warm --start
+
+# Native Windows AMD/Intel GPU transcription (pinned whisper.cpp Vulkan + model)
+python tools/install_vulkan_asr.py
 ```
 
 A fresh TUI loads the plugin globally. A path change or a newly added TUI-only
@@ -153,8 +167,10 @@ plugin requires closing and reopening the TUI; `/reload` alone is not sufficient
 - `Ctrl+Alt+S` opens a centered settings dialog; arrows change values; `Esc` closes.
 - Footer `🔊` / `🔇` (or `Ctrl+Alt+M`/`F10`) toggles read-aloud, stops current
   playback, and resumes the interrupted reply on unmute.
-- `voice_helper.py warm --status` reports a CPU ASR worker and a TTS worker; a
-  fixture transcript and `say --no-play` report `warm_chunks`.
+- `voice_helper.py warm --status` reports the ASR worker and a TTS worker; on
+  native Windows with `tools/install_vulkan_asr.py` installed it reports
+  `device: vulkan`, otherwise `device: cpu`. A fixture transcript and
+  `say --no-play` report `warm_chunks`.
 - For explicit MIGraphX TTS, run `tts_worker.py --check` with the configured TTS
   interpreter and inspect actual GPU node execution in the profiling summary.
   A registered provider alone is insufficient. Restart the TTS worker after
@@ -164,7 +180,9 @@ plugin requires closing and reopening the TUI; `/reload` alone is not sufficient
 - `voice_helper.py devices` lists real inputs with the automatic selection first:
   on WSL2 the Focusrite before the virtual Steam microphone; on Linux a hardware
   source before monitors, StreamMix, and other virtual sources.
-- No audio file remains after transcription; no cloud request is made.
+- No audio file remains after transcription; no audio is uploaded. Dictation and
+  read-aloud make no cloud speech request; Live may send finalized text turns to
+  the selected model, which can be remote.
 
 ## Open work and limits
 
@@ -179,9 +197,13 @@ plugin requires closing and reopening the TUI; `/reload` alone is not sufficient
 
 ## Safety
 
-- Keep audio local. Never add a cloud STT/TTS provider without explicit owner
-  approval.
-- Never send a transcript automatically; only insert into the draft.
+- Keep audio local. Never add a cloud STT/TTS provider or upload audio without
+  explicit owner approval. Live Conversation may use the model already selected
+  in OpenCode, including a cloud model: only finalized text turns and replies
+  leave the machine, and the TUI must say so. Audio never leaves.
+- Never send a dictated transcript automatically; only insert into the draft.
+  Live Conversation, only while explicitly On, may submit finalized spoken turns
+  to the model the user selected (see `rules.md`).
 - Do not add TV/ADB/Control Center management to this plugin.
 - Keep secrets out of source; paths/overrides belong in environment variables.
 - Do not commit `.wav` files, recordings, or private transcripts.

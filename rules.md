@@ -21,11 +21,14 @@ requirements remain.
   between states.
 - Keep the status circle directly against the microphone. Reserve exactly one cell
   after the microphone before the divider so the glyph cannot be clipped.
-- The settings screen is a **native-sized OpenCode dialog** (`large`, centered),
-  not a full-screen page, and uses the active theme's dialog surface and native
-  selected-row colors.
-- Load the plugin globally from `~/.config/opencode/cli.json`; it must remain active
-  across TUI restarts and outside this repository.
+- In the TUI, settings stay in the **native-sized OpenCode dialog** (`large`,
+  centered) with the active theme's dialog surface and selected-row colors.
+- In Desktop, keep the existing **Voice settings** button and open the native
+  **Settings → Voice** page from it and from `/voices`. Do not use a settings overlay.
+- Load the plugin globally from `~/.config/opencode/plugins/` (auto-discovered)
+  or an explicit `~/.config/opencode/cli.json` entry when the checkout lives
+  elsewhere; exactly one of the two, never both. It must remain active across
+  TUI restarts and outside this repository.
 
 ## Dictation
 
@@ -38,7 +41,9 @@ requirements remain.
 - A second press while listening must gracefully stop the recording at that point
   and transcribe everything recorded so far. It must not drop the audio or force
   the user to wait for another silence.
-- Never send the prompt automatically. The user reviews and sends it.
+- Never send a dictated turn automatically. The user reviews and sends it.
+- **Manual dictation never sends.** The single exception is Live Conversation,
+  and only while the user has explicitly turned it On (see below).
 - Editing the message box while dictating must never stop dictation. Text the user
   types or fixes, before, inside or after the dictated words, is kept; speech
   continues after it with only the words not yet shown, and the final transcript
@@ -70,6 +75,34 @@ requirements remain.
 - It must remain functional; do not silently remove it or move it to another
   surface.
 
+## Live Conversation
+
+Source: owner decision 2026-11-22, binding plan W11 (voice tabs, keybinds,
+persistence and Live Conversation), and the dated W11b amendment
+(`docs/planning/operations/ws-w11b-cloud-llm-amendment-20261122.md`) allowing a
+cloud conversation model while speech stays local.
+
+- Live Conversation is **optional and starts Off**. It is a TUI surface; the
+  Desktop bundle has no Live code.
+- **Only while it is explicitly On** may it listen continuously, submit
+  finalized spoken turns to the model the user already selected, and speak the
+  replies. This is the only automatic submission in the plugin; manual
+  dictation still never sends (see Dictation).
+- Ordinary read-aloud stays a separate control. Muting Live must not write the
+  read-aloud preference, and Live must not start muted because read-aloud is Off.
+- Turning Live off, changing mode or switching chats stops stale activity —
+  capture, pending responses and playback — and preserves unsubmitted recognized
+  words in the original chat's draft.
+- Speech stays local: microphone audio, Whisper recognition and Kokoro speech
+  never leave this machine and no audio is uploaded.
+- The conversation model may be the model already selected in OpenCode,
+  including a cloud/remote model. Only while Live is On, finalized speech turns
+  are sent to that model and its replies come back; those turns and replies
+  leave the machine when the provider is remote. The TUI says so in the Live
+  settings and when Live starts. It must never describe a remote model as local.
+- The footer stays one row; Live state uses the existing footer, not a new
+  surface.
+
 ## Settings
 
 - Settings are global and persisted under `tui-voice`.
@@ -77,32 +110,42 @@ requirements remain.
   threshold, input gain, microphone test, read-aloud, read-aloud voice, unloading
   voice models when idle, reset.
 - Defaults: manual on/off recording, automatic microphone, −35 dB, 0 dB gain,
-  read-aloud On, Heart, models unload after 30 minutes idle (choices: Never, 1, 5,
-  10, 30 min, 1 hour).
+  read-aloud Off, Heart, models unload after 30 minutes idle (choices: Never,
+  1, 5, 10, 30 min, 1 hour). An explicitly saved read-aloud choice is
+  preserved by **Reset to defaults**.
 - Keyboard: `↑↓` select, `←→` change, `Enter` choose, `Esc` close.
 - Settings must affect the actual recorder, not just the UI.
 
 ## Privacy and scope
 
 - Audio is local; temporary capture files are deleted after transcription.
-- Warm ASR/TTS workers are local AF_UNIX helpers; keep them local and optional.
-- No cloud service, TV, ADB, Control Center login, upload, or automatic prompt send.
+- Warm ASR/TTS workers are local IPC helpers (AF_UNIX on POSIX; a loopback
+  endpoint with a per-user token on Windows); keep them local and optional.
+- No cloud speech service, TV, ADB, Control Center login, or audio upload.
+  Manual dictation never sends. Live Conversation sends only finalized text
+  turns to the model the user already selected, only while it is On, and the UI
+  says when that model is remote (see Live Conversation).
 - Use a local Whisper/Kokoro stack; the plugin provisions its own by default
-  (`setup_stack.py`). Do not add a remote provider.
+  (`setup_stack.py`). Do not add a remote speech provider; Live Conversation
+  uses only the model the user already selected in OpenCode, and its audio
+  never goes to that model.
 
 ## Portability, dependencies and testing
 
 - **Every change is tested for multi-OS compatibility.** The supported matrix is
-  native Linux on glibc (Debian/Ubuntu first, plus Fedora/RHEL, Arch, openSUSE)
-  and WSL2. Alpine is supported for the audio packages only; the speech stack
-  cannot install on musl (no `onnxruntime`/`ctranslate2` wheels) and must refuse
-  with an explanation. A feature is not done because it works on the development host alone;
-  record which OS families were exercised and name any that were not.
+  native Linux on glibc (Debian/Ubuntu first, plus Fedora/RHEL, Arch, openSUSE),
+  WSL2, and native Windows x64. Alpine is supported for the audio packages only;
+  the speech stack cannot install on musl (no `onnxruntime`/`ctranslate2` wheels)
+  and must refuse with an explanation. Windows ARM64 is refused for the same
+  reason until win-arm64 wheels are verified. A feature is not done because it
+  works on the development host alone; record which OS families were exercised
+  and name any that were not.
 - **Every required dependency is verified, not assumed.** From a clean state,
-  prove that the audio packages (`ffmpeg`, PulseAudio/PipeWire or ALSA tools), a
-  supported Python, and the Whisper/Kokoro models and virtualenvs are present or
-  installed. Nothing may rely on one developer's home directory, checkout, shell
-  profile, or preinstalled tools.
+  prove that the audio packages (`ffmpeg`, PulseAudio/PipeWire or ALSA tools, or
+  the pinned verified ffmpeg download on Windows), a supported Python, and the
+  Whisper/Kokoro models and virtualenvs are present or installed. Nothing may
+  rely on one developer's home directory, checkout, shell profile, or
+  preinstalled tools.
 - **Dependency provisioning ships as a deterministic script in this repository.**
   `platform_deps.py` (OS packages) and `setup_stack.py` (models and virtualenvs)
   are the only supported paths: fixed package allow-list, pinned versions and
@@ -114,8 +157,10 @@ requirements remain.
   network connection must reach working dictation and read-aloud without
   downloading a model by hand or building a virtualenv. Offline installs may copy
   an existing model set (`--models-from`) but stay hash-verified.
-- Never fall back to a cloud provider when a local dependency is missing; fail
-  with the deterministic command that fixes it.
+- Never fall back to a cloud speech provider when a local speech dependency is
+  missing; fail with the deterministic command that fixes it. Live Conversation
+  is not a fallback: it uses only the model the user already selected in
+  OpenCode.
 
 ## Verification gates
 
@@ -126,6 +171,11 @@ requirements remain.
 - Settings dialog opens with `Ctrl+Alt+S`, uses the active theme, and values stick.
 - Read-aloud On produces local speech; Off produces none. Muting during speech
   and unmuting resumes the interrupted reply.
+- Live Conversation stays Off until switched on; while On a spoken turn reaches
+  the selected model (local or cloud) and its reply is spoken; a cloud model
+  shows the remote notice naming the provider, and audio stays local; turning it
+  off, changing mode or switching chats stops stale capture/playback and keeps
+  unsubmitted words.
 - Plugin survives a full TUI restart.
 - `voice_helper.py doctor` reports audio and speech ready on a clean supported
   OS, and names the exact command when something is missing.

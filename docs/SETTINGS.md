@@ -1,5 +1,12 @@
 # Settings
 
+On Desktop, open **Settings → Voice**, choose **Voice settings** from the
+composer's Voice pill, or run `/voices`. All three open the same native
+Settings page, with Voices, Dictation, Read-aloud, Live, and Keybinds tabs.
+Microphone tuning and Live Conversation are still configured in the TUI.
+
+## TUI
+
 Open with `Ctrl+Alt+S`, or **Ctrl+P → Voice: Settings**. The dialog is centered,
 native-sized (`large`), themed by the active OpenCode theme, and closes with
 `Esc`.
@@ -9,12 +16,19 @@ native-sized (`large`), themed by the active OpenCode theme, and closes with
 | Row | Default | Choices | Effect |
 | --- | --- | --- | --- |
 | Input | Automatic | Local capture inputs | Explicit microphone |
-| Speech threshold | −35 dB | −25, −30, −35, −40, −45 | Recognition noise gate; never stops recording |
+| Speech threshold | -35 dB | -25, -30, -35, -40, -45 | Sustained (RMS) noise gate, calibrated like the old peak gate; never stops recording |
 | Input gain | +6 dB | 0, 3, 6, 9, 12, 15, 18 dB | Boost a quiet input |
 | Test microphone | — | action | Records 2 s and shows RMS/peak |
 | Read replies aloud | On | On/Off | Local Kokoro read-back; footer speaker Replies control toggles this too |
-| Read-aloud voice | Heart | Heart, Velvet, English Rose, Dora | Kokoro preset for read-back |
-| Test read-aloud | — | action | Plays a sample; mute/unmute resumes it |
+| Read-aloud voice | Heart | 54 Kokoro originals and 10 local blends | Kokoro preset for read-back |
+| Test read-aloud | — | action | Plays a sample in the selected voice's language; mute/unmute resumes it |
+
+Fixed Japanese and Mandarin auditions use Kokoro v1.0 phonemes generated
+offline with Misaki 0.9.4 (`Cutlet` and the v1.0 Mandarin `ZHG2P`). The sample
+text and phonemes are paired in `stack/voice-samples.json`. Auditions still
+synthesize locally in the selected voice; no recording, extra dictionary,
+or runtime download is needed. This does not replace the installed
+phonemizer for arbitrary replies.
 | Unload voice models when idle | 30 min | Never, 1, 5, 10, 30 min, 1 hour | Frees the loaded Whisper/Kokoro models after this long without dictation or read-aloud; they reload on the next use |
 | Reset to defaults | — | action | Restores the defaults below |
 

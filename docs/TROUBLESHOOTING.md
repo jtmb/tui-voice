@@ -80,6 +80,39 @@ pinned `uv` and lets it fetch CPython 3.12 (needs network).
   `TUI_VOICE_PYTHON` / `TUI_VOICE_ASR_PYTHON` / `TUI_VOICE_TTS_PYTHON`, or pass
   `--force --force-user-stack` to let tui-voice replace them.
 
+## Native Windows first run
+
+- **Store Python alias.** `python` may open the Microsoft Store instead of
+  running CPython (nonzero exit, no interpreter). Install python.org CPython
+  3.10–3.13 or use the `py` launcher; the plugin probes `python`, `py` and
+  `python3` and rejects the alias.
+- **SmartScreen or Defender.** The plugin downloads models, wheels and the
+  pinned ffmpeg zip; it does not run downloaded executables other than
+  `ffmpeg.exe`. If Defender quarantines a download, allow the plugin data
+  directory (`%LOCALAPPDATA%\tui-voice`) or rerun `setup_stack.py --install`
+  with the protection paused for that folder.
+- **Long paths.** The three virtualenvs are deep; a path over 260 characters
+  can break pip. Enable Windows long-path support (Group Policy/registry) or
+  choose a short `--root` / `TUI_VOICE_SERVICE` / `TUI_VOICE_VOICE_DIR`. The
+  install log records the deepest path length it saw.
+- **No microphone listed.** Run `python voice_helper.py devices`. Windows
+  Settings → Privacy → Microphone must allow desktop apps; dshow device names
+  include the driver description, e.g. `Microphone (USB Audio)`.
+- **ffmpeg missing or the wrong build.** `python voice_helper.py doctor` shows
+  the one required item; `doctor --install` downloads the pinned 9.0.2 build
+  (SHA-256 verified) into `%LOCALAPPDATA%\tui-voice\tools` without admin. A
+  WinGet or `PATH` build is used only when the pinned one is absent; override
+  with `TUI_VOICE_FFMPEG`.
+- **Playback override.** `TUI_VOICE_PLAYER` works on Windows too (for example a
+  silent stub in tests). The default is PowerShell `Media.SoundPlayer`, which
+  removes each temporary WAV after playing it.
+- **Workers fail to start.** Check `%LOCALAPPDATA%\tui-voice\state\voice.log`
+  and `python voice_helper.py warm --status`. The Windows endpoint is a
+  loopback descriptor (`%TEMP%\tui-voice-<user>\tui-voice\tts.sock`); delete a
+  stale descriptor only while no worker is running.
+- **ARM64 is refused.** The pinned `onnxruntime`/`ctranslate2` builds are
+  win-amd64 only; use an x64 Python/machine or your own speech stack.
+
 ## Native Linux audio
 
 - **No sources listed.** `voice_helper.py devices` falls back from
@@ -159,4 +192,6 @@ details, never audio or cloud data. Override the directory with
 - Temporary WAVs are deleted after transcription; on WSL2 they live in the
   Windows temp directory, on Linux in `$XDG_RUNTIME_DIR/tui-voice` (`0700`). If a
   run was cancelled, a temp file may remain; remove stale `tui-voice-*.wav` files.
-- No cloud request is made. Keep it that way.
+- No audio leaves the machine. Dictation and read-aloud make no cloud request;
+  Live Conversation may send finalized text turns to the model selected in
+  OpenCode, and the TUI says so when that model is remote.

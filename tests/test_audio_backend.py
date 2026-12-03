@@ -47,32 +47,40 @@ class PlatformTests(unittest.TestCase):
         for name in ('WSL_DISTRO_NAME', 'WSL_INTEROP'):
             with self.subTest(name=name):
                 self.assertEqual(
-                    backend.detect_platform({name: 'Ubuntu-24.04'}, 'Linux version 6.1'),
+                    backend.detect_platform({name: 'Ubuntu-24.04'}, 'Linux version 6.1',
+                                            platform_name='posix'),
                     backend.WSL2)
 
     def test_container_on_a_wsl2_kernel_is_native_linux(self):
         text = 'Linux version 5.15.90.1-microsoft-standard-WSL2'
-        self.assertEqual(backend.detect_platform({}, text, container=True), backend.LINUX)
-        self.assertEqual(backend.detect_platform({}, text, container=False), backend.WSL2)
+        self.assertEqual(backend.detect_platform({}, text, container=True,
+                                                 platform_name='posix'), backend.LINUX)
+        self.assertEqual(backend.detect_platform({}, text, container=False,
+                                                 platform_name='posix'), backend.WSL2)
         self.assertEqual(
-            backend.detect_platform({'WSL_INTEROP': '/run/WSL/1_interop'}, text, container=True),
+            backend.detect_platform({'WSL_INTEROP': '/run/WSL/1_interop'}, text,
+                                    container=True, platform_name='posix'),
             backend.WSL2)
 
     def test_proc_version_marker_detects_wsl2(self):
         self.assertEqual(
-            backend.detect_platform({}, 'Linux version 5.15.90.1-microsoft-standard-WSL2'),
+            backend.detect_platform({}, 'Linux version 5.15.90.1-microsoft-standard-WSL2',
+                                    platform_name='posix'),
             backend.WSL2)
 
     def test_plain_and_missing_proc_version_are_native_linux(self):
         self.assertEqual(
-            backend.detect_platform({}, 'Linux version 6.12.1-arch1'), backend.LINUX)
+            backend.detect_platform({}, 'Linux version 6.12.1-arch1',
+                                    platform_name='posix'), backend.LINUX)
         with patch.object(backend, '_proc_version', return_value=''):
-            self.assertEqual(backend.detect_platform({}, None), backend.LINUX)
+            self.assertEqual(backend.detect_platform({}, None, platform_name='posix'),
+                             backend.LINUX)
 
     def test_empty_environment_still_honours_proc_version(self):
         self.assertEqual(
             backend.detect_platform({'WSL_INTEROP': ''},
-                                    'Linux version 5.15-microsoft-standard-WSL2'),
+                                    'Linux version 5.15-microsoft-standard-WSL2',
+                                    platform_name='posix'),
             backend.WSL2)
 
 
@@ -389,6 +397,7 @@ class ScratchDirectoryTests(unittest.TestCase):
     def setUp(self):
         isolate_config(self)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX mode bits')
     def test_runtime_directory_is_private(self):
         with tempfile.TemporaryDirectory() as directory:
             path = backend.scratch_dir({'XDG_RUNTIME_DIR': directory})
@@ -400,7 +409,11 @@ class ScratchDirectoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(backend.tempfile, 'gettempdir', return_value=directory):
             path = backend.scratch_dir({})
-            self.assertEqual(path, Path(directory) / f'tui-voice-{os.getuid()}')
+            if os.name == 'posix':
+                self.assertEqual(path, Path(directory) / f'tui-voice-{os.getuid()}')
+            else:
+                self.assertEqual(path.parent, Path(directory))
+                self.assertTrue(path.name.startswith('tui-voice-'))
             self.assertTrue(path.is_dir())
 
 

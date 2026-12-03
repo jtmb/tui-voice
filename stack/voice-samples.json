@@ -1,0 +1,19 @@
+{
+  "en-us": {"label": "American English", "text": "Hello. This is a sample of how I read replies."},
+  "en-gb": {"label": "British English", "text": "Hello. This is a sample of how I read replies."},
+  "es": {"label": "Spanish", "text": "Hola. Así suena mi voz cuando leo una respuesta."},
+  "fr-fr": {"label": "French", "text": "Bonjour. Voici un exemple de ma voix quand je lis une réponse."},
+  "hi": {"label": "Hindi", "text": "नमस्ते। जब मैं जवाब पढ़ता हूँ, तो मेरी आवाज़ ऐसी सुनाई देती है।"},
+  "it": {"label": "Italian", "text": "Ciao. Ecco come suona la mia voce quando leggo una risposta."},
+  "ja": {
+    "label": "Japanese",
+    "text": "こんにちは。これは読み上げ音声のサンプルです。",
+    "phonemes": "koɲɲiʨiβa. koɾe βa jomʲiaɡe oɴseː no sampɯɾɯ desɨ."
+  },
+  "pt-br": {"label": "Brazilian Portuguese", "text": "Olá. Assim soa a minha voz quando leio uma resposta."},
+  "cmn": {
+    "label": "Mandarin Chinese",
+    "text": "你好。欢迎来到这里。",
+    "phonemes": "ni↓xau↓. xwa→ni↗ŋ lai↗tau↘ ꭧɤ↘li↓."
+  }
+}

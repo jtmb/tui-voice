@@ -169,6 +169,7 @@ class OwnershipTests(Base):
         self.assertFalse(setup_stack.managed(self.base / 'a', data / 'voice'))
         self.assertTrue(setup_stack.managed(self.base / 'a', self.base / 'b', root='/x'))
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX permission bits')
     def test_existing_user_folders_keep_their_permissions(self):
         user = self.base / 'userstack'
         user.mkdir()
@@ -176,6 +177,7 @@ class OwnershipTests(Base):
         setup_stack._prepare_directories(user / 'service', user / 'voice', False, None)
         self.assertEqual(user.stat().st_mode & 0o777, 0o755)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX permission bits')
     def test_new_managed_root_is_private(self):
         root = self.base / 'fresh'
         setup_stack._prepare_directories(root / 'service', root / 'voice', True, root)
@@ -253,7 +255,10 @@ class BootstrapUvTests(Base):
             self.assertEqual(len(item['sha256']), 64)
             self.assertTrue(item['url'].startswith('https://github.com/astral-sh/uv/'))
 
-        with patch.object(setup_stack.platform, 'machine', return_value='x86_64'), \
+        with patch.object(setup_stack.sys, 'platform', 'linux'), \
+             patch.object(setup_stack.platform, 'machine', return_value='x86_64'), \
+             patch.object(setup_stack.voice_config, 'data_home',
+                          return_value=self.base / 'data'), \
              patch.object(setup_stack, 'download', side_effect=fake_download):
             path = setup_stack.bootstrap_uv()
         self.assertTrue(os.access(path, os.X_OK))
@@ -261,15 +266,38 @@ class BootstrapUvTests(Base):
         self.assertFalse(list(Path(path).parent.glob('*.tar.gz')))
 
     def test_existing_uv_is_not_downloaded_again(self):
-        with patch.object(setup_stack.platform, 'machine', return_value='x86_64'), \
+        data = self.base / 'data'
+        with patch.object(setup_stack.sys, 'platform', 'linux'), \
+             patch.object(setup_stack.platform, 'machine', return_value='x86_64'), \
+             patch.object(setup_stack.voice_config, 'data_home', return_value=data), \
              patch.object(setup_stack, 'download') as fetch:
-            target = setup_stack.voice_config.data_home() / 'tools' / \
+            target = data / 'tools' / \
                 f'uv-{setup_stack.UV_VERSION}' / 'uv'
             target.parent.mkdir(parents=True)
             target.write_text('x')
             os.chmod(target, 0o755)
             self.assertEqual(setup_stack.bootstrap_uv(), str(target))
         fetch.assert_not_called()
+
+    def test_windows_zip_unpacks_uv_exe(self):
+        import zipfile
+
+        data = self.base / 'data'
+
+        def fake_download(item, destination, timeout=60):
+            with zipfile.ZipFile(destination, 'w') as bundle:
+                bundle.writestr('uv-x86_64-pc-windows-msvc/uv.exe', b'MZ fake uv')
+            self.assertIn('windows-msvc.zip', item['url'])
+            self.assertEqual(len(item['sha256']), 64)
+
+        with patch.object(setup_stack.sys, 'platform', 'win32'), \
+             patch.object(setup_stack.platform, 'machine', return_value='AMD64'), \
+             patch.object(setup_stack.voice_config, 'data_home', return_value=data), \
+             patch.object(setup_stack, 'download', side_effect=fake_download):
+            path = setup_stack.bootstrap_uv()
+        self.assertTrue(path.endswith('uv.exe'))
+        self.assertTrue(Path(path).is_file())
+        self.assertFalse(list(Path(path).parent.glob('*.zip')))
 
     def test_unknown_architecture_has_no_pinned_build(self):
         with patch.object(setup_stack.platform, 'machine', return_value='riscv64'):
@@ -297,20 +325,33 @@ class BootstrapUvTests(Base):
 class PlatformTests(unittest.TestCase):
     def test_musl_is_unsupported(self):
         reason = setup_stack.platform_check(libc=('', ''), machine='x86_64',
-                                            musl_loaders=['/lib/ld-musl-x86_64.so.1'])
+                                            musl_loaders=['/lib/ld-musl-x86_64.so.1'],
+                                            platform_name='linux')
         self.assertIn('musl', reason)
 
     def test_old_glibc_is_unsupported(self):
         self.assertIn('2.28', setup_stack.platform_check(
-            libc=('glibc', '2.17'), machine='x86_64', musl_loaders=[]))
+            libc=('glibc', '2.17'), machine='x86_64', musl_loaders=[],
+            platform_name='linux'))
 
     def test_current_glibc_is_supported(self):
         self.assertIsNone(setup_stack.platform_check(
-            libc=('glibc', '2.36'), machine='x86_64', musl_loaders=[]))
+            libc=('glibc', '2.36'), machine='x86_64', musl_loaders=[],
+            platform_name='linux'))
+
+    def test_windows_x64_is_supported(self):
+        self.assertIsNone(setup_stack.platform_check(
+            machine='AMD64', platform_name='win32'))
+
+    def test_windows_arm64_is_refused_with_the_reason(self):
+        reason = setup_stack.platform_check(machine='ARM64', platform_name='win32')
+        self.assertIn('arm64', reason)
+        self.assertIn('x64', reason)
 
     def test_unsupported_architecture(self):
         self.assertIn('armv7l', setup_stack.platform_check(
-            libc=('glibc', '2.36'), machine='armv7l', musl_loaders=[]))
+            libc=('glibc', '2.36'), machine='armv7l', musl_loaders=[],
+            platform_name='linux'))
 
     def test_install_refuses_before_touching_anything(self):
         with patch.object(setup_stack, 'platform_check', return_value='no wheels'), \

@@ -22,14 +22,37 @@ tools/artifact_env.py --report
 tools/artifact_env.py --reserve-bytes 1000000 -- python3 -B -c 'print("focused check")'
 ```
 
-The wrapper is an executable Python script using existing system dependencies.
-It verifies `/mnt/h` is mounted from `H:` (refuses a bare Linux directory or
-linked destination), checks the combined allowance plus the caller's additional
+On native Windows, invoke the same script with Python 3.10 or newer. For
+example, in PowerShell:
+
+```powershell
+$python = (Get-Command python, py -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+& $python -B tools/artifact_env.py --report
+& $python -B tools/artifact_env.py --reserve-bytes 1000000 -- $python -B -c 'import tempfile; print(tempfile.gettempdir())'
+```
+
+The native guard verifies H: is a fixed Windows volume distinct from C:,
+refuses substituted drives and reparse points, and requires the already
+authorized project/run directories. It never starts WSL. On WSL, the original
+guard verifies `/mnt/h` is the Windows H drive — source `H:` (drvfs) or `H:\`
+(9p) — and refuses a bare mount directory or a linked destination.
+
+Both paths check the combined allowance plus the caller's additional
 peak, and configures only its child's environment. Before creating destinations
 or launching an output-producing child, C must have at least **15 GiB** free
 (16,106,127,360 bytes), and H must retain at least **15 GiB** after the requested
 additional peak plus a 65,536-byte metadata allowance. These drive floors are
-separate from the project's 50-GB allowance.
+separate from the project's 100-GB allowance.
+
+Native accounting measures the entire H project tree, known Windows legacy
+paths and native shared uv caches. Because it cannot refresh WSL-home usage
+with WSL down, it also charges the entire prior WSL storage receipt from this
+run root, plus 15 GiB of uncertainty headroom, even though some rows overlap.
+This is a conservative carry-forward reserve, not a fresh WSL measurement.
+Use it with WSL down; if WSL-generated output changes materially, refresh the
+accounting in an authorized WSL stage before using the native report again.
+An absent, invalid or mismatched receipt refuses admission. `--report` does
+not create directories or launch a child.
 
 | Output | Destination under the run root / behavior |
 | --- | --- |
@@ -40,13 +63,17 @@ separate from the project's 50-GB allowance.
 | Build-only Windows AppData | `APPDATA=build-appdata/roaming`, `LOCALAPPDATA=build-appdata/local`; user/runtime AppData unchanged |
 | pytest temp / cache, coverage | `tmp/pytest-PID`, `cache/pytest`, `test-output/.coverage` |
 | Helper and future plugin logs | `state/tui-voice/` via `TUI_VOICE_LOG_DIR` / `XDG_STATE_HOME` |
-| Compiler/build output | `build/` via `TUI_VOICE_BUILD_DIR`; **pass the tool's explicit output flag** |
-| Test reports | `test-output/` via `TUI_VOICE_TEST_OUTPUT_DIR`; select a report flag explicitly |
+| Compiler/build output | `build/` via `TUI_VOICE_BUILD_DIR`; the GUI Vite config reads it directly. For other tools, pass their explicit output flag. |
+| Test reports | `test-output/` via `TUI_VOICE_TEST_OUTPUT_DIR`; the Voice GUI harness uses a unique `GUI_HARNESS_EVIDENCE_DIR` there |
 
-`WSLENV` includes `/p` conversion for `TEMP`, `TMP`, `APPDATA`, `LOCALAPPDATA`,
-`NPM_CONFIG_CACHE` and `NPM_CONFIG_LOGS_DIR`, so Windows build children receive
+`WSLENV` includes `/p` conversion for `TUI_VOICE_BUILD_DIR`, `TEMP`, `TMP`,
+`APPDATA`, `LOCALAPPDATA`, `NPM_CONFIG_CACHE` and `NPM_CONFIG_LOGS_DIR`, so Windows build children receive
 `H:\...` paths. Unrelated `WSLENV` entries and model/runtime/socket settings are
-preserved. Do not use the build-only AppData environment to migrate/start the
+preserved. Native Windows sets paths directly and leaves `WSLENV` unchanged.
+The native child is launched with no console window; its output is streamed
+back and its exit code is preserved. Tests aimed at the tracked Desktop
+bundle should unset `TUI_VOICE_BUILD_DIR` only for that test child so an
+older H build cannot replace the input under test. Do not use the build-only AppData environment to migrate/start the
 user's normal OpenCode or voice runtime.
 
 For example, a future esbuild invocation must use an already installed executable
@@ -60,6 +87,9 @@ redirect explicit hardcoded paths or synchronize reservations across chats.
 Coordinate concurrent writers and inspect actual output after each step. A new
 output location outside the enumerated roots needs an accounting update first.
 Never override `XDG_RUNTIME_DIR` to H/DrvFS for AF_UNIX sockets.
+When running the POSIX tests on WSL, use a temporary native-filesystem directory
+for tests that check UNIX socket behavior or mode bits. DrvFS-backed temporary
+directories cannot exercise those semantics. Keep persistent reports on H.
 
 ## Preservation and concrete follow-ups
 

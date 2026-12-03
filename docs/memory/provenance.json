@@ -1,15 +1,115 @@
 {
   "notes": {
-    "storage-output-routing": {
-      "applied": "2026-11-18T10:28:29+00:00",
-      "note_sha256": "1ea844242a48bd6f562458327b6cbc1f2545340f3929c794ea7de5f3e7680d02",
-      "sources": {
-        "HANDOFF.md": "dbe1ca301b498e5924a05b4ebc5c6ffbc23abcdf0b79cb512378d812d8e0f8c4",
-        "docs/STORAGE.md": "a603487fffbc16bc0a6e7b3c6c49a84c56056985c36e1ca09e07c75b0c86edb3",
-        "tools/artifact_env.py": "3a88f9c6f0a400e3c3e084bdf292655103d54101079c0432e870e0b7f1ed10dc"
+    "desktop-read-last-reply-shortcut-default": {
+      "applied": "2026-11-27T18:06:01+00:00",
+      "note_sha256": "8e6167695e46297d13f4c50489d2af27c44c597c4a5b7e168042f58941d3f64c",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-11-27T18:06:01+00:00",
+        "reference": "Relayed owner choice Approve source change, 2026-11-27; Swarm dispatch swarm-w6-voice-default-approved-20261127, host message msg_21dbba33d001OhKvIvHOztxENu"
       },
-      "updated": "2026-11-16",
-      "verified": "2026-11-16"
+      "sources": {
+        "docs/memory/keybind-shared-contract.md": "01ed262931eeba7b7b27e57ac197a55fe7495594771a2f3827f773e939bc3c6d",
+        "src/keybinds.ts": "1271d573fc9330df0929e241328b8ac392356b3697adc5f5367d634fc69c94f3"
+      },
+      "updated": "2026-11-27",
+      "verified": "2026-11-27"
+    },
+    "keybind-shared-contract": {
+      "applied": "2026-11-22T23:48:36+00:00",
+      "note_sha256": "01ed262931eeba7b7b27e57ac197a55fe7495594771a2f3827f773e939bc3c6d",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-11-22T23:48:36+00:00",
+        "reference": "Owner instruction 2026-11-22: user-configurable voice keybinds (W5)"
+      },
+      "sources": {
+        "AGENTS.md": "af8e67965e5a9a7fc2bda24a9eff1cbf0bbbe4f0e3907a16c1b14d3a40a48c53",
+        "rules.md": "55b3be645c580ce023c142fbd90f4932665610b5e53f1c8d3ecbd8046ae443b0",
+        "src/keybind_store.ts": "3fb370eb27a8fc011d5c0b661f33c528dbf5dbc89adc4b7045d70f9e3246cf63",
+        "src/keybind_ui.ts": "5d1f21f86de6137418859aab3334d98ae2253d6811ddda682f5f956f85fbb3f6",
+        "src/keybinds.ts": "aae679ccbcd2241f11be954f82341ad38d329da4f8da75038202fad4e70bffd4"
+      },
+      "updated": "2026-11-22",
+      "verified": "2026-11-22"
+    },
+    "live-conversation-pr7": {
+      "applied": "2026-11-22T23:17:35+00:00",
+      "note_sha256": "b3708da0a0b5adc9f68de1a533cc6e57706d2e133b9194606733719369b1e6ac",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-11-22T23:17:35+00:00",
+        "reference": "Owner instruction 2026-11-22: cloud conversation model, local speech (W11b)"
+      },
+      "sources": {
+        "AGENTS.md": "af8e67965e5a9a7fc2bda24a9eff1cbf0bbbe4f0e3907a16c1b14d3a40a48c53",
+        "HANDOFF.md": "8dea43bc272676ac4041ce4b60ae3159bba5a750515e9d7ff0b9b3552bcf05cb",
+        "rules.md": "55b3be645c580ce023c142fbd90f4932665610b5e53f1c8d3ecbd8046ae443b0"
+      },
+      "updated": "2026-11-22",
+      "verified": "2026-11-22"
+    },
+    "read-aloud-persistence": {
+      "applied": "2026-11-23T01:04:23+00:00",
+      "note_sha256": "992768da1a3cf56220e900eb74e6d6cdb34031f8bcdcba3adf15e0781adba054",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-11-23T01:04:23+00:00",
+        "reference": "Owner report 2026-11-22: read-aloud kept re-enabling; W3/W3d"
+      },
+      "sources": {
+        "src/gui.tsx": "ed2f4938836c970a0e983b53ae02e35dfd6e85cb513745940c9308e9cd0d1549",
+        "src/read_aloud_file.ts": "28ea5f875fe642d2d73ca0da57869d4e626baeafb0d2b4f66567ad1890af65a2",
+        "src/read_aloud_lifecycle.ts": "a2cd2e0a1809a3796bca8ef5ae54b80b7d99012a81d2c65afc9b490d20a17fee",
+        "src/read_aloud_prefs.ts": "b1b7b4a35bf2f2a317392ee66668cab7c57942c04d26cacc8c6a9de912ad44ee",
+        "tests/read_aloud_lifecycle.test.ts": "d61636ccc4ba18d436139117a8b4f43a79523965dc227047937551c1dea1c465",
+        "tests/read_aloud_prefs.test.ts": "75c6442bff6432a40381a421bee2eee1bb4dad9ecc003416e38fba950fa252f5",
+        "tests/read_aloud_sync.test.mjs": "530a096c5d17b8a6aba913f4da2d50bc614708fb8c27cafc91575f3fb2a4c482",
+        "tui.tsx": "a4e749e372d1645158c5b549f1301e4014cc1dd12a6b827b365f41ba0f0edcf0"
+      },
+      "updated": "2026-11-22",
+      "verified": "2026-11-22"
+    },
+    "repository-guide": {
+      "applied": "2026-11-30T22:36:48+00:00",
+      "note_sha256": "25a38a90841fb4c44ce8f2c2a88ffed6d74379ebf0e823681bf5365852f93072",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-11-30T22:36:48+00:00",
+        "reference": "2026-11-30 Linux setup doc review mx3tb9hb: Voice rules.md and AGENTS.md require one global route; corrected README, setup.md and INSTALL.md"
+      },
+      "sources": {
+        "AGENTS.md": "f6c34149735a901d87eaea6db4b89b8dc25a5b45720c4679bd7ddf4b0d018bf8",
+        "INSTALL.md": "e3bad47d3ed633d8f511a6b21e01766e687c5978931ef44c858be5e4d2715042",
+        "README.md": "0fe7b7d10e49ffbcaee291bb7451b74981c3efc976e21a57ca970e24a7d2753b",
+        "rules.md": "e30fad4903f7aaac5c2cc3979643dc8ce18ce1ab02614f6ace70e1c108c8aba0",
+        "setup.md": "9a8447cc9a46a8127e806045a42aed068407c95624b2605a3050602b4d9accea"
+      },
+      "updated": "2026-11-30",
+      "verified": "2026-11-30"
+    },
+    "storage-output-routing": {
+      "applied": "2026-11-23T07:22:41+00:00",
+      "note_sha256": "d715463e2afb7fa26686e97e169fa13a2746d444b07881016f17b757b6658f1c",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-11-23T07:22:41+00:00",
+        "reference": "2026-11-23 active goal request: fix the native Windows artifact guard so full Voice tests can run without WSL or TUI"
+      },
+      "sources": {
+        "HANDOFF.md": "d15ba9c3fd1692dcfad52bdb836c6701c18815224b62183c93943c2972975fc7",
+        "docs/STORAGE.md": "04d98e6bd20b289dc02c6c6114eeee7caf768233e2cf3d6f4688a06a4361e218",
+        "tests/test_artifact_env.py": "fdc113979f994a113cab5f5d52c6f71f4f8562045e8407990cd218cd8ea39bb7",
+        "tools/artifact_env.py": "7fa69f7df244bf31c39582ae9fd511f556743eaee48bb240802806341d77490c"
+      },
+      "updated": "2026-11-23",
+      "verified": "2026-11-23"
     }
   },
   "version": 1

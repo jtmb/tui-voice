@@ -15,3 +15,11 @@ See the [memory note format](docs/memory/README.md). Active assignments remain i
 ## Repository guide
 
 - [Repository guide](docs/memory/repository-guide.md) — project purpose, entrypoints, and documented commands (2026-11-15).
+
+- [Live Conversation (PR #7) policy](docs/memory/live-conversation-pr7.md)
+
+- [Shared voice keybind contract](docs/memory/keybind-shared-contract.md)
+
+- [Read-aloud persistence](docs/memory/read-aloud-persistence.md)
+
+- [Desktop Read the last reply aloud default](docs/memory/desktop-read-last-reply-shortcut-default.md)

@@ -49,8 +49,10 @@ Open **Voice: Settings** and choose **Reset to defaults**:
 - automatic microphone
 - −35 dB threshold
 - 0 dB gain
-- read-aloud On
 - Heart
+
+Read-aloud starts Off for a new profile. Reset preserves an explicitly saved
+On or Off choice; use the speaker button or the read-aloud setting to change it.
 
 ## Rollback
 

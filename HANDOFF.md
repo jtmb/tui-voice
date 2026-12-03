@@ -1,5 +1,162 @@
 # tui-voice handoff
 
+## 2026-11-28 — status snapshot: what the local checks prove
+
+- **Verified locally on 2026-11-28.** Voice Node suite over 26 files:
+  **396 tests, 395 passed, 0 failed, 1 skipped**, exit 0. The skip is
+  `dictation lifecycle: source renderer deadlines and stale RPCs are scoped
+  to the exact turn`; it passes alone with `VOICE_DESKTOP_SOURCE_PROBE=1`
+  (**1 of 1**, exit 0). Voice Python
+  `-m unittest discover -s tests -p "test_*.py"`: **321 run, 10 skipped**,
+  exit 0. The two added Node and two added Python tests cover the log caps
+  below. Scheduled offline `npx --offline bun test`: **67 passed, 0 failed,
+  305 assertions, 4 files**, exit 0; `bun run typecheck` exit 0. Strict
+  TypeScript 5.9.3 over **50** `.ts` files, and the Desktop Solid JSX graph:
+  both exit 0, no diagnostics.
+- **Installed bundle.** `dist/gui-experimental.cjs` is **117,986 bytes**,
+  SHA-256
+  `63388e2e7e9e2a282a4523a2aa5d8861bcbcb368d6de1eeb4264852394cc2e2d`,
+  and is **modified relative to HEAD** (HEAD blob 42,886 bytes). It does not
+  match a commit.
+- **Working tree is not clean.** `git status --short` gives **591** lines at
+  the repository root and **87** scoped to this component at measurement
+  time; the root count drifts while other lanes work (a later re-read the
+  same day showed 609, scoped still 87).
+- **Not verified, and not implied anywhere above:** the packaged Desktop;
+  native dictation into the app; read-aloud audio; keybind behaviour inside
+  the app; any assisted-Desktop run; the microphone. The owner's 2026-11-27
+  direction (`docs/memory/non-disruptive-testing.md`) forbids taking over the
+  shared Desktop or starting test chats, so these stay unverified until
+  separately authorised. A local pass is never Desktop proof.
+- **Log bounds (2026-11-28).** `voice.log` (all three writers), `setup.log` and
+  `tts-startup.log` now rotate whole files at 1 MB, 2 MB and 1 MB respectively,
+  each with one backup; `voice_helper.py` and `stack/asr_worker.py` keep their
+  existing bounds. The table, retention and the shared rotation shape are in
+  `docs/ARCHITECTURE.md` ("Log bounds and retention"). No blocker here.
+- Next: no work is scheduled. The goal is paused by the owner and stays
+  paused; the live items wait for that authorisation.
+- **2026-11-29 — route back:** nothing here can be unblocked by an agent; the goal stays paused until the owner
+  unpauses it, and the first work after that is the packaged-Desktop check, then the native-audio checks (dictation
+  into the app, read-aloud audio, microphone, keybinds) listed as not verified above. The dated `Next:` lines in the
+  2026-11-27 and 2026-11-26 sections below are historical, not current.
+
+## 2026-11-27 — W5 Desktop read-last fallback
+
+- Desktop now defaults **Read the last reply aloud** to Ctrl+Alt+Shift+U
+  (Cmd+Option+Shift+U on macOS), leaving Swarm's default alone. Stored
+  overrides, including the old chord or None, are not migrated; OpenCode
+  native shortcuts still win.
+- Next (historical 2026-11-27; superseded by the 2026-11-29 route back above):
+  independently build and check the new candidate, then verify the
+  actual Desktop shortcut only with owner approval. No installation or
+  live check was done here.
+
+## 2026-11-26 — W2 structural filter
+
+- The TUI writer preserves classified Live recovery and coalesces pending
+  `/voice-text` retries. Both Desktop draft paths can retract an owned
+  preview after a marker-only final. Chat revisions now require the original
+  SDK screen, visit and composer; both writers decline ambiguous text matches.
+  Hidden chat finals retain that writer until the original owner returns.
+  Nested manual markers no longer survive merely because outer prose does.
+  Desktop stop and cancel now target a unique window-owned turn; guarded
+  source tests use fake capture and deadlines, not a loaded renderer.
+  The startup-to-stop handoff retains the stop deadline, and teardown
+  fails closed if the old child cannot be confirmed closed.
+  Keep prior candidates out of promotion. Next (historical 2026-11-26;
+  superseded by the 2026-11-29 route back above): independently build and hash
+  a fresh stamped Desktop bundle, typecheck, run the full Node suite, and obtain
+  owner-authorized loaded-host Focusrite and TUI Live recovery evidence.
+
+## 2026-11-22 — W11b owner amendment: Live conversation may use a cloud model
+
+- **Owner decision (2026-11-22):** the Live conversation model may be the model
+  selected in OpenCode, including a cloud/remote model. Whisper ASR and Kokoro
+  TTS stay local and no audio is uploaded. The Live tab and the start notice name
+  the selected provider/model when it is remote, so the user knows finalized
+  turns and replies leave the machine. Manual dictation still never sends, Live
+  still starts Off, and the single read-aloud writer gate is untouched.
+- **Supersedes** W11's local-endpoint-only gate and the "no new cloud dependency"
+  reading of W9 A12: `opencode_live.ts` now classifies the effective endpoint as
+  `local` or `cloud` instead of refusing a remote or missing `baseURL`. An
+  invalid URL still fails; model availability, variant, revalidation and the
+  session/model-change checks are unchanged.
+- **Harness descoped:** the deferred `tests/tui_sim/drive.py` smoke is no longer
+  required; W12's real TUI run is the interactive verification.
+- **Evidence:** Node 179 run / 179 pass / 0 fail / 0 skipped (shared tree with
+  W5a's concurrent keybind lane; W11b did not edit it). Windows Python 313 run /
+  303 passed / 10 skipped. `tsc` and `esbuild` gates exit 0.
+- **Amendment:**
+  `docs/planning/operations/ws-w11b-cloud-llm-amendment-20261122.md`.
+
+## 2026-11-22 — Live Conversation (PR #7) consolidated, not yet integrated
+
+- **PR:** https://github.com/jtmb/tui-voice/pull/7, branch
+  `feat/live-conversation`. Head verified at W9 fetch
+  **`8a7ea3ff9c976b52d1c81f3a26478a834bfce1d2`** (not advanced); exact base on
+  `main` **`23522feb1b3561681b1a7cd37b239def65f72ec9`**; merge base equals the
+  base. No local source was changed by this entry, and the working tree is
+  **not** reset to the cloud base.
+- **Scope:** the PR is a **TUI-only** change (`tui.tsx` plus the Python helper);
+  the Desktop bundle `dist/gui-experimental.cjs` is unchanged and contains no
+  Live code. W12 acceptance therefore runs in the TUI. Desktop Live would be a
+  new feature, not an adaptation.
+- **Review verdicts (W9, 12 areas): 8 accepted / 3 needs-adaptation /
+  1 rejected.** Accepted: turn detection, V2 adapter, controller, mode
+  lifecycle, Node Live tests, Python Live tests, worker/Windows transport,
+  selected-local-model/no-cloud-dependency. Needs adaptation: contract docs
+  (now amended in `rules.md` by W10), TUI wiring (SIGUSR1-only stop, PowerShell
+  TTS outliving the helper, mute coupled to `readAloud`, whole-session
+  read-aloud suppression, unresolved `dictation.finished`, W4 dialog overlap),
+  and the Python helper/worker (cannot import on Windows: `fcntl`, `SIGUSR1`;
+  AF_UNIX-only worker path). Rejected for Desktop: A11.
+- **Cloud evidence is cloud, not measured here:** 48 TypeScript tests,
+  205 Python run / 201 passed / 4 blocked (AF_UNIX), 13 new Live tests, v2.3.2
+  TUI smoke with fake helpers. **Local W9 measurements:** Node 48/48, Live
+  Python 13/13 after the local Windows shims, worker+transport 7/7 over
+  loopback+token.
+- **Next local steps:** W11 integrates the adapted PR into this checkout on top
+  of the newer local work (conversation logic in the local helper, token
+  transport, stop channel, TTS tree stop, `liveMuted`, narrowed read-aloud
+  suppression, `finished` on cancel, Live tab, ported tests), keeping Windows
+  Node 78/78 and Windows Python 285 passed / 10 skipped or better. W12 then
+  runs the TUI acceptance sequence (real Focusrite, selected model, barge-in,
+  OFF during pending work, mode/chat switch, final-word recovery).
+  **Superseded 2026-11-22 by W11b:** the model may be cloud, so a loopback local
+  provider is no longer required; the Live UI must show the remote notice.
+- **Contract:** `rules.md` now distinguishes manual dictation (never sends),
+  ordinary read-aloud (separate control), and Live Conversation (may submit
+  finalized spoken turns only while explicitly On; turning it off, changing
+  mode or switching chats stops stale activity and keeps unsubmitted words).
+
+## 2026-11-21 — native Windows support (M1–M8)
+
+Plan:
+[docs/planning/operations/2026-11-21-windows-support-plan.md](docs/planning/operations/2026-11-21-windows-support-plan.md).
+
+- Native Windows x64 now provisions and runs the local stack: three
+  `Scripts\python.exe` virtualenvs, SHA-256-verified models, hash-refreshed
+  adapters, the pinned ffmpeg 9.0.2 download (no admin), dshow capture,
+  PowerShell `Media.SoundPlayer` playback, loopback+token worker IPC and a
+  graceful dictation stop channel. WSL2/Linux paths and goldens are unchanged.
+- Evidence: Windows unit suite **254 OK (9 skipped)**, WSL2/Kali **254 OK
+  (3 skipped)**, Node `live_draft`/`read_last` **15/15**. Real runs: stack
+  install + selftest + two idempotent reruns; `transcribe` through the win32
+  re-exec; `dictate` stopped through the control endpoint with the full
+  transcript returned and no orphan ffmpeg; warm TTS worker over TCP;
+  `say --no-play`, resume and no-WAV cleanup; MIGraphX refusal.
+- OS families exercised: **native Windows 11 x64** and **WSL2 (Kali)**.
+  **Native Linux hardware was not re-run in this session**; the POSIX branches
+  and their golden tests are unchanged and the Kali suite runs them.
+  OpenCode Desktop still has no dictation/read-aloud surface (host limitation,
+  not a plugin change).
+- Owner-observable checks still worth doing: real speech quality, the footer
+  and settings visuals, Desktop console-flash observation, and mute/resume by
+  ear. Tests never play audible output: synthesis uses `--no-play`, and any
+  playback-path check uses a silent `TUI_VOICE_PLAYER` stub.
+- The `rules.md` wording amendment for native Windows (plan open question 1)
+  remains an owner decision; `rules.md` is unchanged.
+
 ## 2026-11-20 — plan saved: last-word cutoff and read-aloud seek
 
 - Owner reported two things: speech cuts off the last word (confirmed **both**
@@ -647,11 +804,11 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
   exact failed targets; no retry using another tool/identity. Repo caches:
   `__pycache__/` **193,761 B**, `tests/__pycache__/` **73,432 B**,
   `tools/__pycache__/` **7,926 B**, `.ruff_cache/` **1,270 B**.
-  Synthetic fixtures under `C:\Users\james\AppData\Local\Temp`:
+  Synthetic fixtures under `%TEMP%` on Windows:
   `sd-04s-speech.wav` **192,044 B**, `sd-1s-speech.wav` **256,044 B**,
   `sd-gain.wav` **160,044 B**, `sd-gain2.wav` **160,044 B**.
   Combined retained cleanup candidates: **1,044,565 B**.
-- `C:\Users\james\AppData\Local\tui-voice\gpu-remediation` (**931,844,838 B**)
+- `%LOCALAPPDATA%\tui-voice\gpu-remediation` on Windows (**931,844,838 B**)
   stays intact/uninstalled pending a separate coordinator disposition of the
   staged installer/recovery record. This setup does not revisit driver work.
 - Existing `~/.local/state/tui-voice` logs/recovery (**48,560 B**) and
@@ -995,7 +1152,9 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
 
 ## Preservation
 
-- No cloud STT/TTS or public upload.
+- No cloud STT/TTS, no audio upload, and no public upload of audio. Live
+  Conversation may send finalized text turns to the model selected in OpenCode
+  (local or cloud); the TUI says so when it is remote.
 - No TV, ADB, or Control Center management was added.
 - Temporary capture files are deleted after transcription.
 - Git repository initialized locally with commits; no remote configured/pushed.

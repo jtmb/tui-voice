@@ -14,6 +14,7 @@ time, so the helper can report a usable error instead of crashing.
 
 Stdlib only; no device, model or network is touched.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -23,19 +24,21 @@ from pathlib import Path
 import shutil
 import sys
 
+import host_platform
+
 # One environment variable per setting, kept stable for existing installs.
 ENV_KEYS = {
-    'service': 'TUI_VOICE_SERVICE',
-    'voice': 'TUI_VOICE_VOICE_DIR',
-    'python': 'TUI_VOICE_PYTHON',
-    'asr_python': 'TUI_VOICE_ASR_PYTHON',
-    'tts_python': 'TUI_VOICE_TTS_PYTHON',
-    'ffmpeg': 'TUI_VOICE_FFMPEG',
-    'player': 'TUI_VOICE_PLAYER',
-    'mic': 'TUI_VOICE_MIC',
+    "service": "TUI_VOICE_SERVICE",
+    "voice": "TUI_VOICE_VOICE_DIR",
+    "python": "TUI_VOICE_PYTHON",
+    "asr_python": "TUI_VOICE_ASR_PYTHON",
+    "tts_python": "TUI_VOICE_TTS_PYTHON",
+    "ffmpeg": "TUI_VOICE_FFMPEG",
+    "player": "TUI_VOICE_PLAYER",
+    "mic": "TUI_VOICE_MIC",
 }
-CONFIG_ENV = 'TUI_VOICE_CONFIG'
-_PATHS = ('service', 'voice', 'python', 'asr_python', 'tts_python')
+CONFIG_ENV = "TUI_VOICE_CONFIG"
+_PATHS = ("service", "voice", "python", "asr_python", "tts_python")
 _PROBLEM: str | None = None
 
 
@@ -50,8 +53,10 @@ def _expand(value):
 def data_home(environ=None):
     """Directory owned by the plugin for stack data."""
     environment = _environ(environ)
-    base = environment.get('XDG_DATA_HOME') or str(Path.home() / '.local/share')
-    return Path(_expand(base)) / 'tui-voice'
+    base = environment.get("XDG_DATA_HOME")
+    if base:
+        return Path(_expand(base)) / "tui-voice"
+    return host_platform.data_dir(environment)
 
 
 def config_path(environ=None):
@@ -60,8 +65,24 @@ def config_path(environ=None):
     explicit = environment.get(CONFIG_ENV)
     if explicit:
         return Path(_expand(explicit))
-    base = environment.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    return Path(_expand(base)) / 'tui-voice' / 'config.json'
+    base = environment.get("XDG_CONFIG_HOME")
+    if base:
+        return Path(_expand(base)) / "tui-voice" / "config.json"
+    return host_platform.config_dir(environment) / "config.json"
+
+
+def log_dir(environ=None):
+    """Directory holding voice.log; TUI_VOICE_LOG_DIR wins on every platform."""
+    environment = _environ(environ)
+    explicit = environment.get("TUI_VOICE_LOG_DIR")
+    if explicit:
+        return Path(explicit)
+    if host_platform.family(environ=environment) == host_platform.WINDOWS:
+        return host_platform.state_dir(environment)
+    base = environment.get("XDG_STATE_HOME")
+    if base:
+        return Path(base) / "tui-voice"
+    return Path.home() / ".local/state" / "tui-voice"
 
 
 def load(environ=None):
@@ -69,20 +90,20 @@ def load(environ=None):
     global _PROBLEM
     path = config_path(environ)
     try:
-        text = path.read_text(encoding='utf-8')
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         _PROBLEM = None
         return {}
     except OSError as error:
-        _PROBLEM = f'cannot read {path}: {error}'
+        _PROBLEM = f"cannot read {path}: {error}"
         return {}
     try:
         payload = json.loads(text)
     except ValueError as error:
-        _PROBLEM = f'{path} is not valid JSON: {error}'
+        _PROBLEM = f"{path} is not valid JSON: {error}"
         return {}
     if not isinstance(payload, dict):
-        _PROBLEM = f'{path} must contain a JSON object'
+        _PROBLEM = f"{path} must contain a JSON object"
         return {}
     _PROBLEM = None
     return payload
@@ -97,7 +118,7 @@ def problem(environ=None):
 def get(key, environ=None):
     """Resolve one setting: environment first, then the config file."""
     environment = _environ(environ)
-    value = environment.get(ENV_KEYS.get(key, ''))
+    value = environment.get(ENV_KEYS.get(key, ""))
     if value:
         return _expand(value)
     payload = load(environment)
@@ -109,40 +130,40 @@ def get(key, environ=None):
 
 def service(environ=None):
     """Directory that provides the speech module and its virtualenv."""
-    return Path(get('service', environ) or data_home(environ) / 'service')
+    return Path(get("service", environ) or data_home(environ) / "service")
 
 
 def voice(environ=None):
     """Directory that holds the ASR/TTS workers and their models."""
-    return Path(get('voice', environ) or data_home(environ) / 'voice')
+    return Path(get("voice", environ) or data_home(environ) / "voice")
 
 
 def python(environ=None):
     """Interpreter that runs voice_helper.py (needs the stack's dependencies)."""
-    explicit = get('python', environ)
+    explicit = get("python", environ)
     if explicit:
         return explicit
-    venv = service(environ) / '.venv/bin/python'
+    venv = host_platform.venv_python(service(environ) / ".venv")
     if venv.is_file():
         return str(venv)
-    return sys.executable or shutil.which('python3') or 'python3'
+    return sys.executable or shutil.which("python3") or "python3"
 
 
 def asr_python(environ=None):
     """Interpreter for the warm ASR worker, falling back to python()."""
-    explicit = get('asr_python', environ)
+    explicit = get("asr_python", environ)
     if explicit:
         return explicit
-    venv = voice(environ) / '.asr-venv/bin/python'
+    venv = host_platform.venv_python(voice(environ) / ".asr-venv")
     return str(venv) if venv.is_file() else python(environ)
 
 
 def tts_python(environ=None):
     """Interpreter for the warm TTS worker, falling back to python()."""
-    explicit = get('tts_python', environ)
+    explicit = get("tts_python", environ)
     if explicit:
         return explicit
-    venv = voice(environ) / '.venv/bin/python'
+    venv = host_platform.venv_python(voice(environ) / ".venv")
     return str(venv) if venv.is_file() else python(environ)
 
 
@@ -154,28 +175,37 @@ def audio(key, environ=None):
 def describe(environ=None):
     """Resolved view for diagnostics and the TUI; safe to call when unset."""
     return {
-        'config': str(config_path(environ)),
-        'config_error': problem(environ),
-        'service': str(service(environ)),
-        'voice': str(voice(environ)),
-        'python': python(environ),
-        'asr_python': asr_python(environ),
-        'tts_python': tts_python(environ),
-        'ffmpeg': audio('ffmpeg', environ),
-        'player': audio('player', environ),
-        'mic': audio('mic', environ),
-        'service_exists': service(environ).is_dir(),
-        'voice_exists': voice(environ).is_dir(),
+        "config": str(config_path(environ)),
+        "config_error": problem(environ),
+        "service": str(service(environ)),
+        "voice": str(voice(environ)),
+        "python": python(environ),
+        "asr_python": asr_python(environ),
+        "tts_python": tts_python(environ),
+        "ffmpeg": audio("ffmpeg", environ),
+        "player": audio("player", environ),
+        "mic": audio("mic", environ),
+        "service_exists": service(environ).is_dir(),
+        "voice_exists": voice(environ).is_dir(),
     }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description='Resolve tui-voice paths without touching audio or models.')
-    parser.add_argument('--json', action='store_true', help='print every resolved value')
-    parser.add_argument('--python', action='store_true', help='print the helper interpreter')
-    parser.add_argument('--service', action='store_true', help='print the speech service directory')
-    parser.add_argument('--voice', action='store_true', help='print the models directory')
+        description="Resolve tui-voice paths without touching audio or models."
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print every resolved value"
+    )
+    parser.add_argument(
+        "--python", action="store_true", help="print the helper interpreter"
+    )
+    parser.add_argument(
+        "--service", action="store_true", help="print the speech service directory"
+    )
+    parser.add_argument(
+        "--voice", action="store_true", help="print the models directory"
+    )
     args = parser.parse_args(argv)
     if args.python:
         print(python())
@@ -190,5 +220,5 @@ def main(argv=None):
     return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

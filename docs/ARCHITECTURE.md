@@ -1,26 +1,31 @@
 # Architecture
 
-`tui-voice` is a TUI-only OpenCode plugin. It has no server part and no network
-service of its own.
+`tui-voice` is a local OpenCode plugin with a TUI half and a Desktop GUI half.
+It has no server part and no network service of its own beyond the loopback
+worker transport described below.
 
 ## Files
 
 | Path | Responsibility |
 | --- | --- |
 | `tui.tsx` | Plugin registration, footer button, settings dialog, dictation state, pending-draft queue, read-aloud subscription |
-| `voice_helper.py` | Local microphone capture (ffmpeg), silence detection, RMS report, local Whisper transcription, local Kokoro speech, warm-worker control |
+| `voice_helper.py` | Local microphone capture (ffmpeg), silence detection, RMS report, local Whisper transcription, local Kokoro speech, cloned-voice management, warm-worker control |
 | `audio_backend.py` | Platform audio differences: ffmpeg discovery, device enumeration/selection, capture arguments, output paths, playback tool, WAV scratch directory |
-| `tts_worker.py` | Persistent local Kokoro worker: loads the pinned ONNX voice once and serves chunks over a private AF_UNIX socket |
-| `package.json` | `./tui` entrypoint |
+| `tts_worker.py` | Persistent local Kokoro worker: loads the pinned ONNX voice once and serves chunks over a private AF_UNIX socket; applies OpenVoice when a `clone:` voice is selected |
+| `openvoice_clone.py` | OpenVoice v2 ONNX tone-color conversion and reference embedding cache |
+| `clone_store.py` | Cloned-voice library location, `clones.json` validation and atomic writes |
+| `voices.ts` | Shared curated Kokoro voice list for the TUI and Desktop surfaces |
+| `src/gui.tsx`, `src/main.ts` | Desktop composer pill, commands and voice library; main owns the local helper children |
+| `package.json` | `./tui` and `./gui-experimental` entrypoints |
 | `README.md` | Product page for users |
 | `INSTALL.md` | Install guide: global vs project-local scope |
 | `rules.md` | Current owner contract |
 | `HANDOFF.md` | Current state and limits |
 | `docs/` | This documentation |
 
-The plugin is loaded globally from `~/.config/opencode/cli.json` by absolute path.
-It is TUI-only, so this is the correct loader; do not add it to the server plugin
-list as well.
+The TUI half is loaded globally from `~/.config/opencode/cli.json` by absolute
+path. The Desktop half is the `./gui-experimental` export and is loaded by the
+Desktop host; both share the helper, the voice list and the warm workers.
 
 ## Load and registration
 
@@ -68,8 +73,9 @@ queueDraft / flushPending
   if composer absent → retain latest text for that session
 ```
 
-- The transcript is never sent. Native editor mutations revise only owned text;
-  no synthetic stdin input or global first-editor search is used.
+- The dictated transcript is never sent by the dictation path. Native editor
+  mutations revise only owned text; no synthetic stdin input or global
+  first-editor search is used.
 - A second press while listening sends SIGUSR1 after an explicit readiness
   handshake and finalizes the last hypothesis. No silence/turn-duration/helper
   lifetime cutoff is applied. A no-PCM watchdog reports a genuinely stuck device;
@@ -100,8 +106,8 @@ speechQueue → voice_helper.py say
   selectable (Heart, Velvet, English Rose, Dora).
 - `voice_helper.py say` writes `tui-voice-speech.json` before each chunk so the
   plugin can resume the interrupted position.
-- Read-aloud and dictation both use the same local models; no cloud request is
-  made.
+- Read-aloud and dictation both use the same local models; no audio or speech
+  request leaves the machine.
 
 ## Warm workers
 
@@ -111,11 +117,13 @@ restored before the model is needed.
 
 | Worker | Model | Socket | Idle exit |
 | --- | --- | --- | --- |
-| ASR | Whisper `base.en` int8, 8 CPU threads | `$XDG_RUNTIME_DIR/tui-voice/asr.sock` | 30 min |
+| ASR | Whisper `base.en`; whisper.cpp Vulkan server on native Windows, else faster-whisper int8 on 8 CPU threads | `$XDG_RUNTIME_DIR/tui-voice/asr.sock` | 30 min |
 | TTS | Kokoro FP32 on CPU; FP32 also used for explicitly selected MIGraphX | `$XDG_RUNTIME_DIR/tui-voice/tts.sock` | 30 min |
 
 - Sockets are AF_UNIX, mode `0600`, inside a uid-owned `0700` directory. Only the
-  same user can connect.
+  same user can connect. On native Windows the Vulkan backend adds a loopback
+  HTTP child with a random request path; it binds `127.0.0.1` only, and audio
+  stays in the multipart body (no temp WAV). The worker stops it on exit.
 - The TTS worker serves status while a chunk is synthesizing, so a second start
   cannot race a busy worker.
 - `voice_helper.py warm --start|--status|--stop` manages both. Starts are
@@ -137,6 +145,39 @@ restored before the model is needed.
   existing `VOICE_DIR/neural-models.json`. Every manifest entry is still checked
   at startup. No inference path downloads models or packages.
 
+## Cloned voices
+
+Cloned voices reuse the warm TTS worker instead of adding a second speech
+engine:
+
+```
+text ──▶ Kokoro (selected base voice) ──▶ float PCM 24 kHz
+                                             │
+                                             ▼
+                 OpenVoice v2 tone-color converter (ONNX, CPU)
+                 source timbre ◀─ Kokoro output
+                 target timbre ◀─ reference WAV embedding
+                                             │
+                                             ▼
+                                  22.05 kHz mono WAV
+```
+
+- A clone is addressed as `clone:<id>`; `tts_worker.py` validates the id, loads
+  the reference embedding (cached by file mtime), and converts only when that
+  voice is selected. Preset voices never load the converter.
+- `tools/install_openvoice.py` provisions the two pinned ONNX files
+  (`tone_ref_encoder.onnx`, `tone_converter.onnx`, MIT, from
+  `TigreGotico/voiceclonnx-openvoice-v2`) with SHA-256 verification. Without
+  them `clone list` reports `models: false` and the UI offers a one-time setup;
+  preset read-aloud is unaffected.
+- `clone_store.py` owns the library location and `clones.json`. It accepts only
+  a bare `.wav` file name, drops entries whose file is missing, and writes the
+  index atomically. References are 22.05 kHz mono 16-bit; `voice_helper.py`
+  trims them and rejects quiet, short, silent, or clipping samples.
+- The recording and conversion stay local. The Desktop dialog drives it through
+  Ipc; main owns the helper child, so closing the dialog or window stops the
+  microphone. No reference audio or transcript is uploaded.
+
 
 ## Settings
 
@@ -149,7 +190,7 @@ Fields:
 | Field | Meaning |
 | --- | --- |
 | `mic` | explicit capture device (description or raw id), empty = automatic |
-| `threshold` | local recognition noise gate in dB; never auto-stops capture |
+| `threshold` | sustained (RMS) local recognition noise gate in dB; never auto-stops capture |
 | `gain` | output gain in dB |
 | `readAloud` | speak completed replies |
 | `voice` | Kokoro preset id |
@@ -250,6 +291,9 @@ installs working through `paplay` and `-f pulse`.
 | Warm TTS Python | `voice/.venv/bin/python` | `TUI_VOICE_TTS_PYTHON` |
 | TTS execution provider | `cpu`; opt in with `migraphx` | `TUI_VOICE_TTS_PROVIDER` |
 | TTS model | CPU and MIGraphX: `kokoro-v1.0.onnx` (FP32); INT8 is opt-in | `TUI_VOICE_TTS_MODEL` (absolute or relative to `voice/models`) |
+| Cloned voices | `%LOCALAPPDATA%\tui-voice\voices` or `$XDG_DATA_HOME/tui-voice/voices` | `TUI_VOICE_CLONE_DIR` |
+| OpenVoice models | `%LOCALAPPDATA%\tui-voice\tools\openvoice-onnx` or `$XDG_DATA_HOME/tui-voice/tools/openvoice-onnx` | `TUI_VOICE_OPENVOICE` |
+| whisper.cpp Vulkan tools | `%LOCALAPPDATA%\tui-voice\tools\whisper-vulkan` | `TUI_VOICE_WHISPER_CPP` |
 | Worker idle lifetime (model unload) | 1800 seconds; the **Unload voice models when idle** setting overrides it | `TUI_VOICE_WARM_IDLE` |
 | ASR worker threads | physical cores (max 8) | `TUI_VOICE_ASR_THREADS` |
 | TTS worker threads | 8 | `TUI_VOICE_TTS_THREADS` |
@@ -262,7 +306,12 @@ installs working through `paplay` and `-f pulse`.
 | Microphone | automatic real-input selection | `TUI_VOICE_MIC` |
 | Error log directory | `~/.local/state/tui-voice` | `TUI_VOICE_LOG_DIR` |
 
-The paths are local. The plugin uses no cloud service, ADB, or Control Center API.
+The paths are local. Speech never uses a cloud service, ADB, or Control Center
+API. Optional Live Conversation sends only finalized text turns to the model
+selected in OpenCode; `opencode_live.ts` classifies that model's endpoint as
+local (loopback, or RFC1918/ULA behind `TUI_VOICE_LIVE_ALLOW_PRIVATE=1`) or cloud,
+and the TUI shows a cloud notice when turns and replies leave the machine. Audio
+and speech processing stay local either way.
 
 ## Error log
 
@@ -271,6 +320,26 @@ Both the plugin and the helper append JSON lines to
 to `voice.log.1` at 1 MB. Logged fields include the time, PID, level, message,
 recording path, chunk counts, and a bounded traceback for helper failures.
 `TUI_VOICE_LOG_DIR` overrides the directory.
+
+### Log bounds and retention
+
+Every rotated log uses the shape proven in
+`plugins/goal-auto-resume/src/rotation.ts`: rename the active file to `.1`, shift
+older backups down, delete only the oldest whole file, never truncate a line.
+The plugin copies that shape in `src/log_rotation.ts` (it must work without any
+other plugin), and the Python writers share `log_rotation.py`. A single line
+longer than a cap is written whole, so the active file can pass its cap by one
+line.
+
+| Log | Writers | Cap and backups | Retention | Choice |
+| --- | --- | --- | --- | --- |
+| `<state dir>/voice.log` + `voice.log.1` | `tui.tsx`, `setup_stack.py`, `voice_helper.py` | 1 MB per file + 1 backup (≤ 2 MB) | Most recent two whole files. The oldest whole file is replaced on rotation; no line is split. All three writers use the same 1 MB rule. | rotate |
+| `<state dir>/setup.log` + `setup.log.1` | `tui.tsx` `background()` (installer stdout/stderr) | 2 MB per file + 1 backup (≤ 4 MB) | Most recent installer run's output; older whole file replaced. A child still holding an old descriptor keeps writing into the backup, where the output remains. | rotate |
+| `<runtime dir>/tts-startup.log` + `.1` | `tts_worker.py --start` | 1 MB per file + 1 backup (≤ 2 MB) | Most recent worker startup output, including crashes; older whole file replaced. | rotate |
+| `<voice dir>/server.log` | `stack/asr_worker.py` Vulkan engine | unlinks past 2 MB (pre-existing) | Current engine output; the old text is intentionally discarded when it exceeds 2 MB. | unchanged — already bounded |
+
+`tests/log_rotation.test.ts` and `tests/test_log_rotation.py` prove each cap,
+the single-backup limit, and that the newest line remains in the active file.
 
 Typical entries:
 

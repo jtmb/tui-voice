@@ -11,6 +11,108 @@ that Kokoro runs on the owner's GPU. For that, use the actual inference/profile
 check in [AMD_GPU.md](AMD_GPU.md), then the helper and fresh-TUI gates below.
 Reuse these checks; do not build recursive test infrastructure for this plugin.
 
+## Per-OS matrix
+
+| Check | Windows x64 | WSL2 | Linux |
+| --- | --- | --- | --- |
+| Unit suite | `python -m unittest discover -s tests -p "test_*.py"` | `python3 -m unittest discover -s tests -p "test_*.py"` | same as WSL2 |
+| Node tests | `$files = Get-ChildItem tests -File \| Where-Object { $_.Name -match '\.test\.(ts\|mjs)$' } \| Select-Object -ExpandProperty FullName`<br>`node --test $files` | `node --test tests/*.test.ts tests/*.test.mjs` | same as WSL2 |
+| Resolved config | `python voice_config.py --json` → `%LOCALAPPDATA%` roots, `Scripts\python.exe` | XDG roots, `bin/python` | same |
+| Dependencies | `python voice_helper.py doctor [--install]`; ffmpeg 9.0.2 pinned into `%LOCALAPPDATA%\tui-voice\tools`, no admin | WinGet ffmpeg | distro package |
+| Capture | `-f dshow` | `-f dshow` through Windows | `pulse` / `alsa` |
+| Playback | PowerShell `Media.SoundPlayer` (override `TUI_VOICE_PLAYER`) | Windows player | `pw-play`/`paplay`/`aplay`/`ffplay` |
+| Worker IPC | loopback TCP + token descriptor under `%TEMP%\tui-voice-<user>\tui-voice` | AF_UNIX `$XDG_RUNTIME_DIR/tui-voice/*.sock` (0700 dir, 0600 socket) | same as WSL2 |
+| Logs | `%LOCALAPPDATA%\tui-voice\state\voice.log` | `$XDG_STATE_HOME/tui-voice/voice.log` | same as WSL2 |
+| Speech stack | `setup_stack.py --install --selftest`: three `Scripts\python.exe` venvs, SHA-256 models, idempotent second run | three `bin/python` venvs | same as WSL2 |
+
+Both Node commands above enumerate the same files: every `tests/*.test.ts` and
+`tests/*.test.mjs` file.
+
+## Current local status (2026-11-28)
+
+Measured on this tree. These are local results on local files; none of them
+is Desktop, audio, terminal-interface or provider proof.
+
+| Check | Result |
+| --- | --- |
+| Voice Node suite, 26 files | **396 tests, 395 passed, 0 failed, 1 skipped**, exit 0 |
+| Voice Python `-m unittest discover -s tests -p "test_*.py"` | **321 run, 10 skipped**, exit 0 |
+| Scheduled offline `npx --offline bun test` / `bun run typecheck` | **67 passed, 0 failed, 305 assertions, 4 files**, exit 0; typecheck exit 0 |
+| Strict TypeScript 5.9.3, 50 `.ts` files and the Desktop Solid JSX graph | Both exit **0**, no diagnostics |
+
+The one skip is `dictation lifecycle: source renderer deadlines and stale RPCs
+are scoped to the exact turn`. It passes on its own with
+`VOICE_DESKTOP_SOURCE_PROBE=1`: **1 of 1**, exit 0.
+
+### Checks that cannot be run non-disruptively
+
+On the owner's 2026-11-27 direction (`docs/memory/non-disruptive-testing.md`),
+this workstream does not take over the shared Desktop, send it input, or start
+test chats. Until a check is separately authorised, record it as unverified,
+never as passed and never as failed:
+
+- the packaged Desktop build, and whether its loaded bundle is the one on disk;
+- native dictation into the running app, and any assisted-Desktop run;
+- read-aloud audio through the speakers;
+- keybind behaviour inside the app (registration and the displayed shortcut are
+  covered locally; live dispatch and conflicts are not);
+- the microphone.
+
+A local pass is never presented as Desktop proof.
+
+**Desktop New Session:** the built-bundle harness covers the bottom **Start
+dictation** button, draft-only insertion, and navigation isolation. Run
+`node --test --test-name-pattern="New Session:" tests/gui_harness.test.mjs`
+after building the GUI. In Desktop 2.3.2, the plugin SDK has no draft composer
+handle, so this path uses the native editor's text-edit action, guarded by the
+New Session slot and prompt-mode attributes. It does not run on shell textboxes.
+The live check is to type a prefix before sending anything, start and stop
+dictation from the button or the configured shortcut, and verify that the
+transcript appears once after the prefix without sending. The harness does
+not exercise Chromium's native edit command or the microphone.
+
+**Desktop Voice Settings:** after building the GUI, run
+`node --test tests/gui_harness.test.mjs tests/renderer_sandbox.test.mjs`.
+The harness tests the registered native page, the pill and `/voices` routes,
+all five tabs, writes and cleanup. In Desktop itself, open **Settings → Voice**
+and the **Voice settings** pill row in turn; both should show the same page in
+the native Settings sidebar without a Voice overlay.
+
+Windows checks from the 2026-11-21 plan: `doctor --install` installs only the
+pinned ffmpeg and a second run does nothing; `TUI_VOICE_AUTO_INSTALL=0` exits
+nonzero with the exact command; `warm --status` shows both workers over the
+loopback transport; the second dictation press stops through the `control`
+endpoint and returns everything recorded; `say --no-play` reports
+`warm_chunks`; `--start-chunk` resumes after a mute; no WAV remains; an explicit
+`TUI_VOICE_TTS_PROVIDER=migraphx` fails with the CPU default named.
+
+**Never run audible playback unattended.** Use `--no-play` for synthesis
+checks, and a silent stub through `TUI_VOICE_PLAYER` (for example a script that
+only records its argv) when a test needs the playback path, resume or cleanup.
+A real speaker check is an owner action, not a test step.
+
+## Desktop Voice shortcuts
+
+**Read the last reply aloud** defaults to **Ctrl+Alt+Shift+U** on Windows
+and Linux and **Cmd+Option+Shift+U** on macOS, so it does not share Swarm's
+default. The TUI remains unbound by default. An explicitly saved Voice chord
+(including the former default) or **None** is unchanged. OpenCode's own
+**Settings → Shortcuts** override still takes precedence; compare
+**OpenCode shortcut (effective)** with **Voice setting** in the Keybinds tab.
+An explicitly saved conflict will not be removed by this change.
+
+Run the focused source checks from this component (using the detected Python
+interpreter and the [generated-output guard](STORAGE.md)):
+
+```powershell
+python -B tools/artifact_env.py --reserve-bytes 2000000 -- node --test tests/keybinds.test.ts tests/keybind_ui.test.ts tests/keybind_store.test.ts
+```
+
+Against a fresh Desktop bundle, run `tests/gui_harness.test.mjs` and
+`tests/renderer_sandbox.test.mjs` with the guarded Node test runner. Those
+checks exercise registration and the displayed shortcut, not live key
+dispatch. The loaded Desktop shortcut and conflict checks remain separate.
+
 ## Helper checks
 
 ```bash
@@ -172,7 +274,109 @@ Close the current TUI completely and start a new one from outside the repository
 ### Live dictation regressions
 
 Run all development commands through `tools/artifact_env.py` with a fresh peak
-estimate (see `docs/STORAGE.md`). Focused Python tests:
+estimate (see `docs/STORAGE.md`). For W2's manual transcript filter and the
+W12 controller's unchanged admission/recovery decisions, run from this component:
+
+```powershell
+python -B tools/artifact_env.py --reserve-bytes 2000000 -- node --test tests/live_dictation.test.ts tests/live_controller.test.ts tests/live_draft.test.ts tests/draft_queue.test.ts tests/pending_buffer.test.ts
+```
+
+Use the detected Python 3 interpreter (`python3` on POSIX when available).
+These source fixtures are synthetic; they do not run a model or exercise a
+loaded Desktop/TUI. In a fresh Desktop build, run the routed bundle tests
+`node --test tests/gui_dictation_bundle.test.mjs tests/gui_harness.test.mjs`
+against that build. W2 still needs the separate Focusrite speech-plus-keyboard
+take with a typed prefix, no annotation in the draft, and no submission.
+
+Manual dictation checks the raw punctuation and the one-to-six-word limit
+for the entire balanced `(...)` or `[...]` group. The structural rule drops
+groups without a recognized English clause word. If there is a clause word,
+the existing sound matcher can still confirm tightly guarded labels like
+`(a whooshing sound)`, `(birds chirping and dogs barking)`, and `(coughing
+and sniffing)`; every part must match, and splitting cannot reset the word
+limit. `(the music)`, `(see the note)`, `(in the rain)` and mixed speech
+stay. `(version two)` and `(music)` inside delimiters go, but plain `music`
+stays. A short code argument such as `(x)` is ambiguous; `f(obj.key)` has
+protective punctuation. Long, punctuated and unrecognized clause-shaped
+sound labels can survive. For a list such as `(birds chirping, and dogs
+barking)`, comma/semicolon plus `and` is one separator in the manual known
+matcher only. Neither a malformed opener nor a preserved outer prose group
+shields a matching inner group: `(we heard [typing sounds].)` becomes
+`(we heard.)`. Paired backticks and recognized call, index and infix code
+notation are opaque to marker detection. The code check is not a full parser;
+for example, `f(x)` is notation but an isolated `(x)` is ambiguous.
+Adjacent separator runs are scanned once; literal `||` and
+backslash escapes are preserved. A hypothesis hides a trailing unfinished
+group only if its contents match; a final keeps unfinished text. This is a
+text heuristic, not a classification of the underlying audio.
+
+The Desktop `ready` IPC fixtures test both an existing chat and the New
+Session editor: a marker-only final removes the current turn's still-owned
+preview from the same editor, but never undoes a user edit, switches editors,
+or sends. A no-op leaves focus and selection alone.
+The chat tests vary the SDK screen mount, routing visit, and composer
+reference independently. After a preview, replacement releases the old
+edit ownership: a late partial or final cannot revise the new draft even
+if it has identical text. A hidden chat composer keeps a valid or marker-only
+final with an independent copy of its existing writer; only the exact owner
+can receive it, once. A fresh speech final with no preview can still wait
+for the original chat; noise without a preview does not queue. The IPC
+fixtures cover manual edits while hidden, route/visit change, replacement,
+and disposal before return. Neither SDK identity nor matching text proves that an
+internal input was replaced if the host exposes no change.
+
+Both editors require the old draft to be the exact text or a unique,
+whitespace-delimited suffix before revising it. An edit such as
+`gunshots` → `notgunshots`, a repeated candidate or typing after the preview
+hands the text over to the user. The TUI owns its inserted join space but
+not pre-existing whitespace; the marker-only test checks exact prefix and
+caret restoration. A bounded worker fixture checks that a 150,000-pipe
+interior run cannot stall the known-marker edge trim in either mode.
+
+Live-recovery drafts and their `/voice-text` reinsertion carry their original
+chat and a distinct origin. The native writer strips control bytes and
+normalizes whitespace without reclassifying text already selected for Live
+recovery. The source fixture exercises that writer, including an active
+selection blocking the first attempt, a retry, a fresh writer for reinsertion,
+and comparison with a manual draft. The TUI queue fixture uses the production
+queue: `/voice-text` coalesces with a pending write by receipt identity,
+retains the original chat across route changes and can reinsert after a
+successful write. A different turn with identical text is not coalesced.
+Live admission remains separately tested.
+
+### Desktop stop, cancel, and terminal recovery
+
+The backend reserves a unique turn in the calling window before helper lookup.
+Only that window and turn can stop or abandon it. Startup is bounded at 45 s
+until capture is listening, and explicit stop gets a separate 75 s budget.
+Stop requested before the helper registers is sent once registration makes it
+safe: the local authenticated channel on Windows, SIGUSR1 on POSIX/WSL.
+A successful POSIX stop dispatch, Windows stop acknowledgement, or helper
+transcribing event retires the startup deadline, not the original stop
+deadline. A stop that never registers or confirms still has a startup bound.
+A valid final can arrive after five seconds; a stopped child that exits
+without a terminal result produces one error, even on exit 0. A new capture
+waits for the old child to close; listening has no lifetime cap.
+Cleanup gives the tree command or SIGTERM two seconds, then the original
+child handle gets at most one forced kill attempt and two more seconds.
+An unconfirmed close blocks new capture with a process-manager error;
+even a zero `taskkill` exit is not evidence that the capture slot is free.
+
+The renderer waits at most 120 s for startup or 90 s after stop. Late
+progress cannot extend a deadline. Pressing the pill, New Session footer,
+or shortcut while stopping abandons the exact turn and drops its late final.
+Neither route sends the draft.
+
+For offline source checks without a bundle, set `VOICE_DESKTOP_SOURCE_PROBE=1`
+and run the routed `node --test tests/desktop_speech.test.mjs
+tests/stall_guard.test.ts` command. The source probe uses fake timers,
+children, and sockets, and exercises the renderer transitions in memory.
+For the stamped bundle, unset `VOICE_DESKTOP_SOURCE_PROBE` and run the full
+suite, including backend IPC, the chat harness, New Session footer and
+shortcut, and renderer sandbox. Live verification still requires testing
+helper loss mid-transcription in the loaded Desktop.
+
+Focused Python tests:
 
 ```bash
 tools/artifact_env.py --reserve-bytes 2000000 -- \

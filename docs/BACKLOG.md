@@ -14,6 +14,11 @@
 
 ## Possible follow-up
 
+- **Verify dictation and read-aloud in packaged OpenCode Desktop.** The plugin
+  now ships a Desktop renderer. Local tests cover draft-only insertion,
+  navigation isolation, and Voice settings. Actual microphone capture,
+  playback, and shortcuts in the packaged app still need separate verification;
+  see [Testing](TESTING.md#checks-that-cannot-be-run-non-disruptively).
 - Evaluate a Windows-side DirectML helper for Kokoro/Whisper on the AMD GPU.
 - Add a small automated harness for `voice_helper.py` VAD/args and settings
   persistence.
