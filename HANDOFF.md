@@ -1,5 +1,19 @@
 # tui-voice handoff
 
+## 2026-12-03 - Windows stop fix and NVIDIA transcription
+
+- **Stop fix.** The Windows stop channel closed with the `stop` line unread, so
+  Windows reset the connection and Desktop showed "Voice input failed". With a
+  client that copies Desktop's request: 0 of 20 clean stops before, 20 of 20
+  after. The helper now drains the request before closing.
+- **NVIDIA.** The existing Vulkan backend ran on a GTX 1660 Ti (driver 610.88):
+  `server.log` named the GPU, `nvidia-smi` listed `whisper-server.exe`, and load
+  rose from about 3% to 57%. Median about 0.1 s versus 0.53 s on the CPU.
+- **Silence.** whisper.cpp returned `[BLANK_AUDIO]` for silence; it is now removed.
+- Python: 323 run, 10 skipped, 0 failed. The live Vulkan test passed separately.
+- **Not verified:** microphone dictation after these changes and other NVIDIA
+  GPUs. Read-aloud stays on the CPU. The Node suite was not run.
+
 ## 2026-11-28 — status snapshot: what the local checks prove
 
 - **Verified locally on 2026-11-28.** Voice Node suite over 26 files:

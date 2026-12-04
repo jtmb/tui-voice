@@ -8,6 +8,7 @@ This short index points to durable, source-backed project decisions shared by Co
 | --- | --- | --- |
 | [Storage output routing](docs/memory/storage-output-routing.md) | Owner-authorized H root, per-process output setup, runtime preservation and shared allowance. | 2026-11-14 |
 | [README media provenance](docs/memory/readme-media.md) | Product GIF is rendered from a real TUI capture; no invented UI or transcripts. | 2026-11-16 |
+| [Vulkan on NVIDIA Windows](docs/memory/windows-vulkan-nvidia.md) | GPU proof, silence marker, stop-channel rule; read-aloud stays on the CPU. | 2026-12-03 |
 | [Speech stack configuration](docs/memory/portable-stack.md) | Paths come from `voice_config.py`; managed vs user-owned stacks, marker contract, pinned dependencies, musl/WSL-container rules, multi-OS check. | 2026-11-17 |
 
 See the [memory note format](docs/memory/README.md). Active assignments remain in `HANDOFF.md`.

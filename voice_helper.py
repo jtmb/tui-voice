@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import stat
 import struct
 import subprocess
@@ -846,6 +847,14 @@ class _StopChannel:
                     request_stop()
                     try:
                         connection.sendall(b"stopped\n")
+                        # Closing with the "stop" line unread makes Windows
+                        # reset the connection, which can discard the reply
+                        # and look like a failed stop. Drain it first.
+                        connection.shutdown(socket.SHUT_WR)
+                        connection.settimeout(0.25)
+                        deadline = time.monotonic() + 1
+                        while time.monotonic() < deadline and connection.recv(256):
+                            pass
                     except OSError:
                         pass
                     return

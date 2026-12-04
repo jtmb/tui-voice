@@ -2,7 +2,7 @@
 """Install the whisper.cpp Vulkan ASR backend for native Windows.
 
 AMD and Intel GPUs have no CUDA build, but whisper.cpp's Vulkan backend runs on
-them. This installs the pinned Windows x64 build plus the pinned base.en ggml
+them, and on NVIDIA GPUs without installing CUDA. This installs the pinned Windows x64 build plus the pinned base.en ggml
 model under the user's data directory. The ASR worker picks it up automatically
 (device=vulkan); otherwise it keeps the faster-whisper CPU model.
 
