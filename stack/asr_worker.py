@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Warm local Whisper worker for tui-voice (installed by setup_stack.py).
 
-Native Windows prefers a pinned whisper.cpp Vulkan server (AMD/Intel GPUs)
+Native Windows prefers a pinned whisper.cpp Vulkan server (AMD/Intel/NVIDIA)
 and falls back to the pinned faster-whisper CPU model. Requests reach this
 worker over a uid-owned AF_UNIX socket (POSIX) or a token loopback descriptor
 (Windows). The Vulkan server is a warm loopback HTTP process with a random
@@ -91,7 +91,10 @@ def vulkan_available():
 
 def server_text(payload):
     """Whisper.cpp's server returns a leading space and newline."""
-    return collapse_repeats(" ".join(str((payload or {}).get("text") or "").split()))
+    text = str((payload or {}).get("text") or "")
+    # whisper.cpp writes this marker for silence; it is never dictated text.
+    text = text.replace("[BLANK_AUDIO]", " ")
+    return collapse_repeats(" ".join(text.split()))
 
 
 def _free_loopback_port():

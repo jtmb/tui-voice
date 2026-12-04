@@ -141,11 +141,11 @@ provide elsewhere is never deleted or pip-installed into unless you pass
 
 Disable automatic provisioning with `TUI_VOICE_AUTO_INSTALL=0`.
 
-### Native Windows GPU transcription (AMD/Intel)
+### Native Windows GPU transcription (AMD/Intel/NVIDIA)
 
-CUDA is NVIDIA-only, so the pinned `faster-whisper` model runs on the CPU on an
-AMD or Intel Windows machine. For GPU transcription install the pinned
-whisper.cpp Vulkan server and its ggml model:
+The pinned `faster-whisper` model runs on the CPU on Windows. For GPU
+transcription install the pinned whisper.cpp Vulkan server and its ggml model.
+It needs a GPU driver with Vulkan support; NVIDIA does not need CUDA:
 
 ```powershell
 python tools/install_vulkan_asr.py
@@ -155,12 +155,14 @@ It downloads `whisper-server.exe` (Vulkan, Windows x64) and
 `ggml-base.en.bin` under `%LOCALAPPDATA%\tui-voice\tools\whisper-vulkan`,
 verifies both SHA-256 values, and writes nothing outside that directory. The
 ASR worker picks it up on its next start and reports `device: vulkan`; without
-it the worker keeps the faster-whisper CPU model. On an RX 7900 XT the same
+it the worker keeps the faster-whisper CPU model. `server.log` in the install
+directory names the GPU that whisper.cpp selected. On an RX 7900 XT the same
 6.5 s fixture took 0.09-0.13 s on Vulkan versus 0.82-1.04 s on CPU.
 
-Kokoro read-aloud stays on the CPU on AMD Windows: its ONNX decoder contains
-`ConvTranspose` nodes that DirectML rejects with `80070057`, a known upstream
-limitation. The transcription path is the one that benefits from the GPU.
+Kokoro read-aloud stays on the CPU on Windows, including with NVIDIA. On AMD,
+its ONNX decoder contains `ConvTranspose` nodes that DirectML rejects with
+`80070057`, a known upstream limitation. The transcription path is the one
+that benefits from the GPU.
 
 ### Cloned voices (optional)
 

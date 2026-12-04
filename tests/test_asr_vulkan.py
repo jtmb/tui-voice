@@ -30,6 +30,13 @@ class VulkanSelectionTests(unittest.TestCase):
         self.assertEqual(asr_worker.server_text({"text": "four " * 40}), "four")
         self.assertEqual(asr_worker.server_text({}), "")
 
+    def test_silence_marker_is_never_dictated(self):
+        self.assertEqual(asr_worker.server_text({"text": " [BLANK_AUDIO]\n"}), "")
+        self.assertEqual(
+            asr_worker.server_text({"text": "hello [BLANK_AUDIO] world"}),
+            "hello world",
+        )
+
     def test_availability_needs_both_binary_and_model(self):
         with (
             patch.object(asr_worker, "VULKAN_EXE", Path("missing-server.exe")),
@@ -53,7 +60,7 @@ class VulkanSmokeTests(unittest.TestCase):
         engine = asr_worker.VulkanEngine(4)
         try:
             result = engine.transcribe(silent_wav())
-            self.assertIsInstance(result["text"], str)
+            self.assertEqual(result["text"], "")
             self.assertFalse(result["raw_audio_retained"])
             self.assertIn("Vulkan", result["engine"])
             self.assertIsNone(engine.process.poll())

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import time
 import unittest
@@ -84,6 +85,23 @@ class WindowsChannelTests(unittest.TestCase):
         while Path(self.channel.endpoint).exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertFalse(Path(self.channel.endpoint).exists())
+
+    def test_one_packet_stop_is_acknowledged_without_a_reset(self):
+        # Desktop sends the token and "stop" together, then half-closes.
+        for index in range(10):
+            channel = helper._StopChannel(f"stop-test-{os.getpid()}-{index}.ctl")
+            channel.start()
+            self.addCleanup(channel.close)
+            payload = json.loads(Path(channel.endpoint).read_text(encoding="utf-8"))
+            with socket.create_connection(
+                (payload["host"], payload["port"]), timeout=5
+            ) as connection:
+                connection.sendall(f"token {payload['token']}\nstop\n".encode())
+                connection.shutdown(socket.SHUT_WR)
+                received = b""
+                while chunk := connection.recv(32):
+                    received += chunk
+            self.assertEqual(received, b"stopped\n")
 
     def test_endpoint_is_a_loopback_descriptor(self):
         payload = json.loads(Path(self.channel.endpoint).read_text(encoding="utf-8"))
