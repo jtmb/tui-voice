@@ -1,5 +1,21 @@
 # tui-voice handoff
 
+## 2026-12-06 — Desktop Live preview and queue
+
+- Live starts Off. When turned on in Desktop, the existing Voice control
+  shows a read-only preview next to the original chat's message box. When a
+  pause finishes a turn, OpenCode queues it immediately, even if a reply is
+  running. Preview words are never submitted or put in the draft.
+- Changing the visible chat does not change where Live sends. Speaking stops
+  playback, not model work. Turning Live off withdraws only its own pending
+  turns; already delivered text stays in the chat. Terminal Live, manual
+  dictation and ordinary read-aloud keep their own behavior.
+- Isolated Desktop 2.4.3 checks with local recognition, a fixed synthetic
+  input and silent playback showed two preview updates before speech ended
+  and two native queue rows while the previous reply still ran. This did not
+  test a physical microphone or audible playback. For local verification run
+  `npm run check`; see [Testing](docs/TESTING.md) for the evidence limits.
+
 ## 2026-11-28 — status snapshot: what the local checks prove
 
 - **Verified locally on 2026-11-28.** Voice Node suite over 26 files:

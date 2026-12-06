@@ -12,6 +12,7 @@ from contextlib import contextmanager
 import fcntl_compat as fcntl
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -32,6 +33,7 @@ import host_platform
 import openvoice_clone
 import platform_deps
 import worker_transport
+import worker_state
 import setup_stack
 import voice_config
 from tts_worker import (
@@ -42,6 +44,7 @@ from tts_worker import (
 )
 from live_dictation import FRAME_BYTES, LiveTranscriber
 from live_conversation import LiveConversation
+import live_vad
 
 # No repository or home-directory default: see voice_config for the lookup order.
 SERVICE = voice_config.service()
@@ -95,7 +98,222 @@ CMD = audio_backend.windows_cmd()
 WINDOWS_CWD = str(Path(CMD).parent) if Path(CMD).is_absolute() else "/"
 _current = None
 _capture_path = None
+_capture_job = None
+_REAL_POPEN = subprocess.Popen
 _stop_requested = False
+
+
+def _kill_on_close_job():
+    """Windows: a new job object that kills its members when its last handle closes.
+
+    Returns the job handle, or None when Windows refuses to create it.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [
+            (name, ctypes.c_ulonglong)
+            for name in (
+                "ReadOperationCount",
+                "WriteOperationCount",
+                "OtherOperationCount",
+                "ReadTransferCount",
+                "WriteTransferCount",
+                "OtherTransferCount",
+            )
+        ]
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimits),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    limits = ExtendedLimits()
+    # KILL_ON_JOB_CLOSE (0x2000) ends every member when the last handle closes.
+    # BREAKAWAY_OK (0x800) lets a child started with CREATE_BREAKAWAY_FROM_JOB
+    # leave: only the long-lived speech workers ask to (``run_worker_launcher``);
+    # the recorder never does, so it stays a member.
+    limits.BasicLimitInformation.LimitFlags = 0x2000 | 0x800
+    if not kernel32.SetInformationJobObject(
+        wintypes.HANDLE(job), 9, ctypes.byref(limits), ctypes.sizeof(limits)
+    ):  # 9 = JobObjectExtendedLimitInformation
+        kernel32.CloseHandle(wintypes.HANDLE(job))
+        return None
+    return job
+
+
+def contain_this_process():
+    """Windows: make every child this process starts die when it exits.
+
+    This process joins a kill-on-close job whose only handle it holds, before
+    it starts any child. Every child is then created inside the job (Windows
+    puts a child in its parent's job at creation), so there is no moment at
+    which a child exists outside it, and when this process exits for any
+    reason (crash, forced kill) the handle closes and the job ends them all.
+    Returns True when contained (now or earlier), False when Windows refused,
+    and None where it does not apply (not Windows).
+    """
+    global _capture_job
+    if os.name != "nt":
+        return None
+    # Only real child processes need the guarantee: when a test substitutes
+    # Popen with a fake, there is nothing to contain (and the test runner
+    # itself must not be put in a job).
+    if subprocess.Popen is not _REAL_POPEN:
+        return None
+    if _capture_job is not None:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        job = _kill_on_close_job()
+        if job is None:
+            return False
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # Declared types: the current-process pseudo-handle is a 64-bit value
+        # that ctypes cannot pass as a default C int.
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+        if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+            kernel32.CloseHandle(wintypes.HANDLE(job))
+            return False
+        # Never closed explicitly: the OS closes it when this process exits,
+        # which is exactly when its children must end.
+        _capture_job = job
+        return True
+    except Exception:
+        return False
+
+
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+def run_worker_launcher(command, **kwargs):
+    """Run a speech worker's ``--start`` launcher outside the capture job.
+
+    The warm ASR and TTS workers outlive any one capture by design (they are
+    reused by the next turn and unload themselves when idle). When this helper
+    is contained (Windows), the launcher is started with
+    CREATE_BREAKAWAY_FROM_JOB so the worker it starts is not ended when the
+    capture ends. If an enclosing job forbids breakaway, Windows refuses the
+    flag; the launcher then runs inside the job as before (the worker ends with
+    the capture and is loaded again next time), never failing the capture.
+    """
+    # Only Voice's own capture job is left. Breakaway would also leave any job
+    # the owner runs Voice in (Windows applies it up the job chain), so a
+    # process Voice did not contain never asks for it.
+    if os.name == "nt" and _capture_job is not None:
+        flags = kwargs.get("creationflags", 0)
+        try:
+            return subprocess.run(
+                command,
+                **{**kwargs, "creationflags": flags | CREATE_BREAKAWAY_FROM_JOB},
+            )
+        except OSError as error:
+            if getattr(error, "winerror", None) != 5:  # ERROR_ACCESS_DENIED
+                raise
+            log_event(
+                "warning",
+                "speech worker could not leave the capture job",
+                detail=str(error),
+            )
+    return subprocess.run(command, **kwargs)
+
+
+RECORDER_NOT_BOUND = (
+    "Could not tie the microphone recorder to the voice helper, so capture was not "
+    "started: it could have kept recording after a crash. Try again."
+)
+
+CAPTURE_COMMANDS = ("dictate", "listen")
+
+# Playback the owner stops by ending the process tree (Read aloud, Live).
+PLAYBACK_COMMANDS = ("say",)
+
+
+def plays_audio(argv):
+    """Whether a `say` command line plays audio, read by the same parser main() uses.
+
+    `say --no-play` (and any abbreviation argparse accepts, such as `--no-pla`)
+    only synthesizes. A command line the parser rejects, or `--help`, is treated
+    as audible, the safe side; both outputs are swallowed here so main() (in the
+    child) prints the error or the help exactly once.
+    """
+    import contextlib
+    import io
+
+    try:
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            args, _ = build_parser().parse_known_args(argv)
+    except SystemExit:
+        return True
+    return not getattr(args, "no_play", False)
+
+
+PLAYBACK_NOT_BOUND = (
+    "Could not tie local speech to the voice helper, so it was not started: "
+    "a stop could have missed it. Try again."
+)
+
+
+def contain_capture(command):
+    """Contain this process before a microphone command starts any child.
+
+    Raises RuntimeError(RECORDER_NOT_BOUND) when Windows refuses, so capture
+    never starts without the guarantee; other commands are unaffected.
+    """
+    if command not in CAPTURE_COMMANDS:
+        return None
+    contained = contain_this_process()
+    if contained is False:
+        raise RuntimeError(RECORDER_NOT_BOUND)
+    return contained
+
+
+def start_recorder(command, **kwargs):
+    """Start the microphone recorder inside this helper's kill-on-close job.
+
+    Windows: the helper must already be contained (``contain_capture``), so the
+    recorder is a job member from its creation. If it is not and containment is
+    refused now, nothing is started. Returns ``(process, contained)``.
+    """
+    contained = contain_this_process()
+    if contained is False:
+        raise RuntimeError(RECORDER_NOT_BOUND)
+    process = subprocess.Popen(command, **kwargs)
+    return process, contained
+
+
 _stop_at = 0.0
 _cold_voice = None
 _windows_environment = None
@@ -105,6 +323,9 @@ LOG_FILE = LOG_DIR / "voice.log"
 LOG_LIMIT = 1_000_000
 ASR_CHUNK_SECONDS = 28.0
 MAX_SPEECH_CHUNKS = 400
+# Match the Desktop speech event contract in src/ipc.ts.
+MAX_PLAYBACK_CHUNK_SECONDS = 300
+MAX_LIVE_BATCH_CHARS = 700
 
 
 def log_event(level, message, **fields):
@@ -900,6 +1121,8 @@ def _dictate(
     *,
     conversation=False,
     silence=0.8,
+    partials=False,
+    fast_preview=False,
 ):
     """Stream local hypotheses until explicitly switched off; no silence/time cutoff.
 
@@ -940,6 +1163,19 @@ def _dictate(
                 result = cold_voice().transcribe(encoded)
         return result.get("text", "") if result else ""
 
+    # Live decides "someone is speaking" with the local speech model when it
+    # can run (owner decision 2026-12-05); otherwise the level-only gate.
+    vad = None
+    if conversation:
+        vad, reason = live_vad.load()
+        if vad is None:
+            log_event(
+                "warning",
+                "live speech model unavailable; level gate only",
+                reason=reason,
+            )
+        else:
+            log_event("info", "live speech model ready")
     # Validate the conversation settings before any capture process is opened.
     live = (
         LiveConversation(
@@ -948,6 +1184,9 @@ def _dictate(
             threshold=threshold,
             silence=silence,
             cancel_event=cancel_asr,
+            vad=vad,
+            partials=partials,
+            fast_preview=fast_preview,
         )
         if conversation
         else LiveTranscriber(decode, emit, threshold=threshold)
@@ -967,6 +1206,11 @@ def _dictate(
             cancel_asr.set()
             return {"ok": True, "turns": 0}
         return {"ok": True, "text": ""}
+    if conversation:
+        # Live speaks every reply. Without the warm speech worker each phrase starts a
+        # process that loads the voice model first (about 6 s per phrase on the
+        # owner's machine, 2026-12-06), so start it now, while the user is still talking.
+        warm_speech_soon()
     # A known device needs no repeated device enumeration on every turn.
     device = mic or choose_mic()[0]
     if _stop_requested:
@@ -983,7 +1227,11 @@ def _dictate(
     if gain:
         command += ["-af", f"volume={gain}dB"]
     command += ["-f", "s16le", "pipe:1"]
-    process = subprocess.Popen(
+    # Windows: the recorder dies with this helper, even on a crash, or it is not
+    # started at all (start_recorder raises). The owner (Desktop main) still
+    # confirms the recorder is gone before it releases the microphone, so it is
+    # told the recorder's pid.
+    process, bound = start_recorder(
         command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -992,6 +1240,9 @@ def _dictate(
         **host_platform.hidden_subprocess_kwargs(),
     )
     _current = process
+    recorder_pid = getattr(process, "pid", None)
+    if isinstance(recorder_pid, int) and recorder_pid > 0:
+        emit({"event": "capture", "pid": recorder_pid, "bound": bool(bound)})
     tail = bytearray()
 
     def errors():
@@ -1079,6 +1330,13 @@ def _dictate(
             elapsed=round(time.monotonic() - started, 2),
             characters=len(text),
         )
+        if getattr(live, "vad_error", None):
+            # The model failed mid-capture; Live fell back to the level gate.
+            log_event(
+                "warning",
+                "live speech model failed; level gate used",
+                reason=live.vad_error,
+            )
         result = {"ok": True, "device": device, "raw_audio_retained": False}
         result.update({"turns": live.turns} if conversation else {"text": text})
         return result
@@ -1112,7 +1370,15 @@ def dictate(mic=None, threshold=-35, gain=0, emit=None):
         return _dictate(mic, threshold, gain, emit, control)
 
 
-def listen(mic=None, threshold=-35, gain=0, silence=0.8, emit=None):
+def listen(
+    mic=None,
+    threshold=-35,
+    gain=0,
+    silence=0.8,
+    emit=None,
+    partials=False,
+    fast_preview=False,
+):
     """Keep listening until switched off, emitting interruption and turn events.
 
     Live Conversation only. It shares the dictation stop channel so turning it
@@ -1120,7 +1386,15 @@ def listen(mic=None, threshold=-35, gain=0, silence=0.8, emit=None):
     """
     with _stop_channel() as control:
         return _dictate(
-            mic, threshold, gain, emit, control, conversation=True, silence=silence
+            mic,
+            threshold,
+            gain,
+            emit,
+            control,
+            conversation=True,
+            silence=silence,
+            partials=partials,
+            fast_preview=fast_preview,
         )
 
 
@@ -1166,12 +1440,47 @@ def reexec_into_stack(command):
                         streams[name] = stream
                 except (AttributeError, OSError, ValueError):
                     continue
-            completed = subprocess.run(
+            # Microphone commands: this launcher (the process the owner holds)
+            # joins a kill-on-close job before it starts the stack helper, so the
+            # helper and its recorder are job members from their creation and
+            # end with this launcher, even on a crash. If Windows refuses, the
+            # microphone is never opened.
+            if command in CAPTURE_COMMANDS:
+                try:
+                    contain_capture(command)
+                except RuntimeError as error:
+                    print(json.dumps({"ok": False, "error": str(error)}), flush=True)
+                    raise SystemExit(1)
+            elif (
+                command in PLAYBACK_COMMANDS
+                and plays_audio(sys.argv[1:])
+                and contain_this_process() is False
+            ):
+                # Only audible playback needs the guarantee; `say --no-play`
+                # (silent synthesis, the warm-worker check) runs as before.
+                # Playback is contained the same way: the owner stops a `say`
+                # with `taskkill /T`, whose tree snapshot can miss the child this
+                # launcher is creating at that moment; the job ends it regardless,
+                # so a stopped (barged-in) sentence cannot still play. Without
+                # the job a stop could be missed, so nothing is started.
+                print(
+                    json.dumps({"ok": False, "error": PLAYBACK_NOT_BOUND}), flush=True
+                )
+                raise SystemExit(1)
+            # Other commands (`warm`, `transcribe`, `clone`) are not contained:
+            # the warm workers they may start must stay in whatever job the
+            # owner runs them in, as before.
+            child = subprocess.Popen(
                 arguments,
                 **host_platform.hidden_subprocess_kwargs(),
                 **streams,
             )
-            raise SystemExit(completed.returncode)
+            try:
+                returncode = child.wait()
+            except KeyboardInterrupt:
+                child.terminate()
+                returncode = child.wait()
+            raise SystemExit(returncode)
         os.execv(target, arguments)
     except OSError as error:
         log_event(
@@ -1355,6 +1664,71 @@ def asr_running():
     )
 
 
+WARM_RETRY_SECONDS = 30
+WARM_FAILURE = "warm-failed.json"
+
+
+def warm_speech_soon():
+    """Prewarm or recover TTS without waiting for the worker in the audio path."""
+    lock = None
+    try:
+        path = worker_state.directory(create=True)
+        lock = worker_state.try_lock(path)
+        if lock is None:
+            return
+        at = worker_state.read(path, WARM_FAILURE).get("at")
+        now = time.monotonic()
+        if type(at) in (int, float) and now - WARM_RETRY_SECONDS < at <= now:
+            return
+        # Reserve before starting a thread. Even a helper killed mid-start or
+        # unable to create a thread leaves subsequent helpers a cooldown.
+        worker_state.write(path, WARM_FAILURE, {"at": now})
+
+        def run(owned_lock):
+            result = {}
+            try:
+                result = start_worker("tts")
+            except Exception as error:  # a broken stack must not end speech
+                result = {"error": f"{type(error).__name__}: {error}"}
+            try:
+                if result.get("ok"):
+                    (path / WARM_FAILURE).unlink(missing_ok=True)
+                else:
+                    # Before unlocking, count the cooldown from failure, not
+                    # from the beginning of a potentially slow launch.
+                    worker_state.write(path, WARM_FAILURE, {"at": time.monotonic()})
+                log_event(
+                    "info" if result.get("ok") else "warning",
+                    "warm speech worker",
+                    state=result.get("state"),
+                    error=result.get("error"),
+                )
+            except OSError as error:
+                log_event(
+                    "warning",
+                    "could not update speech recovery state",
+                    detail=str(error),
+                )
+            finally:
+                os.close(owned_lock)
+
+        thread = threading.Thread(
+            target=run, args=(lock,), daemon=True, name="tui-voice-warm-speech"
+        )
+        thread.start()
+        lock = None  # the thread now owns the lock
+        return thread
+    except (OSError, RuntimeError) as error:
+        # Unsafe/unwritable state cannot enforce a shared cooldown. Skip
+        # automatic recovery rather than trying to launch on every phrase.
+        log_event(
+            "warning", "could not start automatic speech recovery", detail=str(error)
+        )
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
 class ModelLoader:
     """Brings the warm ASR worker up while the microphone is already recording.
 
@@ -1463,11 +1837,15 @@ def warm_status():
 
 
 @contextmanager
-def warm_lock():
-    """Serialize worker starts so concurrent plugin reloads cannot race sockets."""
+def warm_lock(kind="tts"):
+    """Serialize starts of one worker kind so concurrent reloads cannot race sockets.
+
+    One lock per kind: the speaker's start (up to 45 s on CPU, minutes on a GPU
+    path) must never hold up the microphone's (Reviewer round 2, 2026-12-06).
+    """
     directory = tts_socket().parent
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = directory / "warm.lock"
+    path = directory / f"warm-{kind}.lock"
     handle = open(path, "a+")
     try:
         os.chmod(path, 0o600)
@@ -1482,37 +1860,114 @@ MAX_IDLE_SECONDS = 7 * 24 * 3600
 
 
 def set_idle(seconds):
-    """Apply a new idle-unload limit to running workers.
+    """Save and apply a new idle-unload limit to running workers.
 
     Workers that predate the `set_idle` operation are stopped instead; they come
     back with the new limit the next time they are needed. 0 means never unload.
     """
     seconds = max(0, min(int(seconds), MAX_IDLE_SECONDS))
+    try:
+        settings_path = worker_state.directory(create=True)
+        worker_state.write(
+            settings_path,
+            "idle.json",
+            {"seconds": seconds, "revision": os.urandom(8).hex()},
+        )
+    except (OSError, RuntimeError) as error:
+        return {
+            "ok": False,
+            "error": f"Could not save the voice idle limit: {error}",
+            "idle_seconds": seconds,
+            "idle_saved": False,
+            "applied": {},
+        }
     applied = {}
     for kind in ("asr", "tts"):
         path = asr_socket() if kind == "asr" else tts_socket()
-        if worker_request(path, {"operation": "status"}, timeout=3, quiet=True) is None:
-            applied[kind] = "not running"
-            continue
-        result = worker_request(
-            path, {"operation": "set_idle", "seconds": seconds}, timeout=5, quiet=True
-        )
-        if result is not None:
-            applied[kind] = "updated"
-            continue
-        stopped = stop_worker(kind)
-        applied[kind] = (
-            "restarts on next use" if stopped.get("ok") else "could not be updated"
-        )
-    return {
+        try:
+            with worker_state.idle_lock(settings_path, kind):
+                # A concurrent settings command may have saved a newer choice.
+                # Read under the per-worker update lock before applying.
+                selection = _idle_record(settings_path)
+                if selection is None:
+                    applied[kind] = "could not be updated"
+                elif (
+                    worker_request(path, {"operation": "status"}, timeout=3, quiet=True)
+                    is None
+                ):
+                    applied[kind] = "not running"
+                elif _apply_worker_idle(path, selection[0]):
+                    applied[kind] = "updated"
+                else:
+                    stopped = stop_worker(kind)
+                    applied[kind] = (
+                        "restarts on next use"
+                        if stopped.get("ok")
+                        else "could not be updated"
+                    )
+        except OSError:
+            applied[kind] = "could not be updated"
+    result = {
         "ok": "could not be updated" not in applied.values(),
         "idle_seconds": seconds,
+        "idle_saved": True,
         "applied": applied,
     }
+    if not result["ok"]:
+        result["error"] = (
+            "The voice idle limit was saved, but a running worker could not be updated."
+        )
+    return result
+
+
+def _apply_worker_idle(path, seconds):
+    return (
+        worker_request(
+            path, {"operation": "set_idle", "seconds": seconds}, timeout=5, quiet=True
+        )
+        is not None
+    )
+
+
+def _idle_record(path):
+    record = worker_state.read(path, "idle.json")
+    seconds = record.get("seconds")
+    if type(seconds) is int and 0 <= seconds <= MAX_IDLE_SECONDS:
+        return seconds, record.get("revision")
+    return None
+
+
+def _remembered_idle_record():
+    try:
+        return _idle_record(worker_state.directory())
+    except (OSError, RuntimeError):
+        return None
+
+
+def remembered_idle(default):
+    record = _remembered_idle_record()
+    return default if record is None else record[0]
+
+
+def _apply_idle_changed_during_start(kind, path, started_with, initial_record):
+    latest = _remembered_idle_record()
+    if latest is None or latest == initial_record:
+        return True
+    try:
+        settings_path = worker_state.directory()
+        with worker_state.idle_lock(settings_path, kind):
+            # While the endpoint was absent, a settings command could not
+            # change it. Now it's ready; reconcile with the latest record.
+            latest = _idle_record(settings_path)
+            return latest is not None and (
+                latest[0] == started_with or _apply_worker_idle(path, latest[0])
+            )
+    except (OSError, RuntimeError):
+        return False
 
 
 def start_worker(kind, idle_seconds=None):
-    with warm_lock():
+    with warm_lock(kind):
         path = asr_socket() if kind == "asr" else tts_socket()
         status = worker_request(path, {"operation": "status"}, timeout=3, quiet=True)
         if status is not None:
@@ -1540,7 +1995,15 @@ def start_worker(kind, idle_seconds=None):
                 f'Point "voice" in {voice_config.config_path()} or '
                 "TUI_VOICE_VOICE_DIR at your speech stack.",
             }
-        idle = WARM_IDLE if idle_seconds is None else max(0, int(idle_seconds))
+        initial_idle = _remembered_idle_record()
+        idle = (
+            _env_seconds(
+                "TUI_VOICE_WARM_IDLE",
+                WARM_IDLE if initial_idle is None else initial_idle[0],
+            )
+            if idle_seconds is None
+            else max(0, int(idle_seconds))
+        )
         threads = ASR_THREADS if kind == "asr" else TTS_THREADS
         threads = max(1, min(threads, 8 if kind == "asr" else 24))
         command = [
@@ -1556,7 +2019,7 @@ def start_worker(kind, idle_seconds=None):
         ]
         try:
             timeout = startup_timeout() + 15 if kind == "tts" else 45
-            completed = subprocess.run(
+            completed = run_worker_launcher(
                 command,
                 capture_output=True,
                 text=True,
@@ -1584,6 +2047,10 @@ def start_worker(kind, idle_seconds=None):
             log_event(
                 "error", f"{kind} worker did not answer after start", socket=str(path)
             )
+        elif not _apply_idle_changed_during_start(kind, path, idle, initial_idle):
+            error = f"The {kind} worker started but could not apply the new idle limit."
+            log_event("error", error)
+            return {"ok": False, "error": error, "socket": str(path)}
         return {
             "ok": running,
             "state": "started" if running else "not running",
@@ -1773,7 +2240,7 @@ def transcribe(path):
                 pass
 
 
-def play(path):
+def play(path, seconds=None):
     if audio_backend.native_playback():
         try:
             return audio_backend.play_native(path, lambda: _stop_requested)
@@ -1788,7 +2255,9 @@ def play(path):
         fail(str(error))
     label = "Windows" if audio_backend.PLATFORM == audio_backend.WSL2 else "Local"
     try:
-        code, out, err = run(command, timeout=60)
+        # A blocking player needs time for long, valid audio plus startup.
+        limit = max(60, math.ceil(seconds) + 10) if seconds else 60
+        code, out, err = run(command, timeout=limit)
     except OSError as error:
         fail(label + " playback failed: " + str(error))
     if code != 0:
@@ -1836,11 +2305,28 @@ def chunks(text, limit=420):
     return [chunk for chunk in result if chunk]
 
 
-def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=None):
-    global _stop_requested, _stop_at
+def speech_parts(text):
+    if isinstance(text, list):
+        if (
+            not 2 <= len(text) <= MAX_LIVE_BATCH_CHARS
+            or any(not isinstance(phrase, str) or not phrase.strip() for phrase in text)
+            or sum(map(len, text)) + len(text) - 1 > MAX_LIVE_BATCH_CHARS
+        ):
+            fail("Local speech could not read the Live sentence batch.")
+        # Desktop already settled each sentence boundary. Keeping it here
+        # avoids waiting for an entire paragraph of audio before starting it.
+        return [part for phrase in text for part in chunks(phrase)]
     text = sanitize_text(text).strip()
     if not text:
         fail("Nothing to speak")
+    return chunks(text)
+
+
+def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=None):
+    global _stop_requested, _stop_at
+    parts = speech_parts(text)
+    if not parts:
+        fail("Nothing to speak after removing markup")
     _stop_requested = False
     _stop_at = 0.0
     if requested_provider() != CPU_PROVIDER:
@@ -1862,9 +2348,6 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
     backends = {}
     gpu_verified = requested_provider() != CPU_PROVIDER
     spoken = 0
-    parts = chunks(text)
-    if not parts:
-        fail("Nothing to speak after removing markup")
     start_chunk = max(0, int(start_chunk or 0))
     if start_chunk >= len(parts):
         fail("No speech remains after the last played chunk")
@@ -1885,6 +2368,10 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
         result = warm_speak(chunk, voice_id)
         if result is not None:
             return result, True
+        # The worker is gone (idle-unloaded, or not up yet): this phrase uses the
+        # cold path, the next one should not. No audio is wanted: nothing to warm.
+        if should_play:
+            warm_speech_soon()
         with engine_lock:
             if engine is None:
                 engine = voice()
@@ -1988,16 +2475,24 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                 break
             data = base64.b64decode(result["wav"])
             spoken += 1
-            if should_play:
-                # Evidence and UI can follow real playback progress without
-                # reading audio files.
-                print(json.dumps({"event": "playing", "chunk": index}), flush=True)
             path = directory / (
                 "tui-voice-reply-" + str(os.getpid()) + "-" + str(index) + ".wav"
             )
             try:
                 path.write_bytes(data)
-                if should_play and play(path) is False:
+                if not should_play:
+                    continue
+                if _stop_requested:
+                    stopped = True
+                    break
+                seconds = audio_backend._wav_seconds(data)
+                if seconds is not None and seconds > MAX_PLAYBACK_CHUNK_SECONDS:
+                    fail("Local speech chunk exceeds the five-minute playback limit.")
+                event = {"event": "playing", "chunk": index}
+                if seconds is not None:
+                    event["seconds"] = seconds
+                print(json.dumps(event), flush=True)
+                if play(path, seconds) is False:
                     stopped = True
                     if _stop_at:
                         stop_ms = round((time.monotonic() - _stop_at) * 1000, 1)
@@ -2005,6 +2500,8 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                             json.dumps({"event": "purged", "ms": stop_ms}), flush=True
                         )
                     break
+                # Rearm the base bound for the next synthesis or terminal event.
+                print(json.dumps({"event": "played", "chunk": index}), flush=True)
             finally:
                 # Also covers playback/SystemExit failures: no private audio is
                 # left behind in the Windows temp directory.
@@ -2034,7 +2531,8 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
     }
 
 
-def main():
+def build_parser():
+    """The command-line parser (shared by main() and the re-exec launcher)."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -2064,6 +2562,16 @@ def main():
         default=0.8,
         help="end-of-turn silence in seconds (0.2..5; default 0.8)",
     )
+    conversation.add_argument(
+        "--partials",
+        action="store_true",
+        help="also report the words so far, phrase by phrase, as `partial` events",
+    )
+    conversation.add_argument(
+        "--fast-preview",
+        action="store_true",
+        help="commit shorter chunks and report `partial` events (Desktop Live)",
+    )
 
     transcribe_parser = sub.add_parser("transcribe")
     transcribe_parser.add_argument("--wav", required=True)
@@ -2073,10 +2581,16 @@ def main():
 
     say_parser = sub.add_parser("say")
     say_parser.add_argument("--text")
-    say_parser.add_argument(
+    stdin_kind = say_parser.add_mutually_exclusive_group()
+    stdin_kind.add_argument(
         "--stdin",
         action="store_true",
         help="read the reply from stdin instead of --text (long replies exceed the Windows command line limit)",
+    )
+    stdin_kind.add_argument(
+        "--stdin-phrases",
+        action="store_true",
+        help="read Desktop Live's bounded JSON array of settled sentences from stdin",
     )
     say_parser.add_argument("--voice", default="heart")
     say_parser.add_argument("--no-play", action="store_true")
@@ -2121,7 +2635,11 @@ def main():
         help="change the idle-unload limit of running workers (0 = never)",
     )
 
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
     if args.command == "doctor":
         if args.install:
             report = platform_deps.ensure(
@@ -2181,7 +2699,16 @@ def main():
     elif args.command == "dictate":
         output(dictate(args.mic, args.threshold, args.gain))
     elif args.command == "listen":
-        output(listen(args.mic, args.threshold, args.gain, args.silence))
+        output(
+            listen(
+                args.mic,
+                args.threshold,
+                args.gain,
+                args.silence,
+                partials=args.partials,
+                fast_preview=args.fast_preview,
+            )
+        )
     elif args.command == "play":
         output(play(args.wav))
     elif args.command == "clone":
@@ -2196,9 +2723,21 @@ def main():
         elif args.clone_command == "remove":
             clone_remove(args.id)
     elif args.command == "say":
-        text = sys.stdin.read() if args.stdin else args.text
-        if not text:
-            fail("Nothing to speak")
+        if args.stdin_phrases:
+            budget = MAX_LIVE_BATCH_CHARS * 8  # allow JSON escapes and delimiters
+            raw = sys.stdin.read(budget + 1)
+            if len(raw) > budget:
+                fail("Local speech could not read the Live sentence batch.")
+            try:
+                text = json.loads(raw)
+            except (ValueError, RecursionError):
+                fail("Local speech could not read the Live sentence batch.")
+            if not isinstance(text, list):
+                fail("Local speech could not read the Live sentence batch.")
+        else:
+            text = sys.stdin.read() if args.stdin else args.text
+            if not text:
+                fail("Nothing to speak")
         output(
             say(
                 text,

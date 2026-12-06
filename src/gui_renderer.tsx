@@ -1,4 +1,4 @@
-﻿import { ComposerPill, Command, Plugin, SettingsPage, Slot, Store, type ComposerPillView } from "@opencode/plugin/gui"
+import { ComposerPill, Command, Plugin, SettingsPage, Slot, Store, type ComposerPillView } from "@opencode/plugin/gui"
 import { Schema } from "effect"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Voice } from "./ipc"
@@ -33,6 +33,46 @@ import {
 import { desktopCommandBind } from "./keybind_ui"
 import { platformOf, type VoiceActionId, type VoiceBindOverrides } from "./keybinds"
 import { hostEnv } from "./runtime_safe"
+import { createDesktopLive, liveChatKey, liveConnection, sameLiveConnection, LiveDraftQueue,
+  type DesktopLiveConnection, type DesktopLivePhase, type DesktopLiveTarget } from "./live_desktop"
+import type { LiveDestinationInfo } from "../live_mode"
+
+const liveGraphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"})
+
+function liveWordsLabel(text: string, status: "saying" | "queued" | "sending"): string {
+  const prefix = status === "sending" ? "Sending…" : status === "queued" ? "Waiting…" : ""
+  // The host caps the label at 260px and clips from the right. The SDK exposes
+  // no width for the lane, so leave room for the pill chrome and other items
+  // and budget wide characters conservatively. Prefer whole words.
+  const budget = prefix ? 14 : 18
+  const clipped = text.length > 512
+  const sample = text.slice(-512).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ")
+  const tail = clipped ? sample.replace(/^\S*/, "") : sample
+  const words = tail.trim().split(/\s+/u)
+  let start = words.length
+  let remaining = budget
+  while (start > 0) {
+    remaining -= words[start - 1].replace(/[^\x20-\x7e]/gu, "xx").length
+    if (remaining < (start > 1 || clipped ? 2 : 0)) break
+    start--
+    remaining-- // space before the next word
+  }
+  const latest = words.slice(start).join(" ")
+  if (latest) return [prefix, start > 0 || clipped ? `… ${latest}` : latest].filter(Boolean).join(" ")
+
+  // Some languages don't put spaces between words. For one long token use a
+  // short suffix of complete characters rather than hiding the words entirely.
+  const last = sample.trim().split(/\s+/u).at(-1) ?? ""
+  const glyphs = Array.from(liveGraphemes.segment(last), value => value.segment)
+  let suffix = ""
+  remaining = budget - 2 // leave room for the leading ellipsis
+  for (let i = glyphs.length - 1; i >= 0; i--) {
+    remaining -= /^[\x20-\x7e]$/.test(glyphs[i]) ? 1 : 2
+    if (remaining < 0) break
+    suffix = glyphs[i] + suffix
+  }
+  return suffix ? [prefix, `… ${suffix}`].filter(Boolean).join(" ") : prefix || "Live · hearing you"
+}
 
 export const definition = Plugin.define({
   os: ["windows", "macos", "linux"],
@@ -48,6 +88,10 @@ export const definition = Plugin.define({
         // and migrate to Off instead of re-enabling speech on load.
         readAloudOrigin: Schema.optional(Schema.String),
         readAloudUpdatedAt: Schema.optional(Schema.Number),
+        // Live conversation. Live itself is never stored: it always starts Off.
+        // Its mute is its own and never changes read-aloud.
+        liveMuted: Schema.optional(Schema.Boolean),
+        liveSilence: Schema.optional(Schema.Number),
       }),
       { readAloud: false, voice: "heart" },
     ),
@@ -865,6 +909,11 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
 
   async function toggleDictation() {
     if (dictationDisposed || ctx.signal.aborted) return
+    if (!activeDictation && desktopLive.busy) {
+      // Live owns the single microphone reservation while it is On.
+      notify("Voice", "Live conversation is using the microphone. Turn it off to dictate.", "default")
+      return
+    }
     if (activeDictation) {
       if (activeDictation.stage === "stopping") {
         abandonDictation("Transcription cancelled; the final was not inserted.", true)
@@ -950,7 +999,8 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   }
 
   function flushSpeechQueue() {
-    if (speechRequest || speaking()) return
+    // Live owns the speaker while it is on or finishing; its idle edge flushes.
+    if (speechRequest || speaking() || desktopLive.busy) return
     if (!readAloud()) {
       speechQueue.length = 0
       return
@@ -973,6 +1023,11 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   }
 
   async function readLast() {
+    if (desktopLive.busy) {
+      // Live owns the speaker while it is on; replacing its phrase would cut it off.
+      notify("Read aloud", "Live conversation is speaking replies. Turn Live off to read the last reply.", "default")
+      return
+    }
     const session = ctx.sessions.current()
     if (!session) {
       notify("Read aloud", "Open a chat to read its last reply.", "default")
@@ -1023,6 +1078,137 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     previewVoice(id)
   }
 
+  // ---- Live conversation (owner decision 2026-12-04) -----------------------
+  // Off until the user turns it on. Speech stays local; finalized turns go to
+  // the model selected in the open chat, which can be a cloud model.
+  const [liveOn, setLiveOn] = createSignal(false)
+  const [livePhase, setLivePhase] = createSignal<DesktopLivePhase>("idle")
+  const [liveDestination, setLiveDestination] = createSignal<LiveDestinationInfo | null>(null)
+  const [liveTarget, setLiveTarget] = createSignal<DesktopLiveTarget | null>(null)
+  const keepLiveAcrossChats = Boolean(Slot && typeof ctx.tabs?.open === "function"
+    && typeof ctx.sessions.list === "function")
+  const liveMuted = () => prefs.value.liveMuted === true
+  const liveSilence = () => {
+    const value = prefs.value.liveSilence
+    return typeof value === "number" && Number.isFinite(value) ? Math.min(5, Math.max(0.2, value)) : 0.8
+  }
+  const liveDrafts = new LiveDraftQueue()
+
+  // Preview text belongs to the original Live run. The composer lane reads it
+  // as a label; the editor remains entirely in the user's hands.
+  const [liveCaption, setLiveCaption] = createSignal<{
+    chatKey: string; label: string; connection: DesktopLiveConnection
+  } | null>(null)
+  function showLiveWords(chatKey: string, text: string, status: "saying" | "queued" | "sending", connection: DesktopLiveConnection) {
+    setLiveCaption(text.trim() ? {chatKey, label: liveWordsLabel(text, status), connection} : null)
+  }
+
+  /**
+   * Unsent Live words land in their own chat's draft, never another chat's.
+   * Compare the live connection as well as the two IDs. A replacement server
+   * connection can reuse both IDs without owning the original transcript.
+   */
+  function flushLiveDrafts() {
+    const session = ctx.sessions.current()
+    const key = liveChatKey(session)
+    const connection = liveConnection(session)
+    if (!session || !key || !connection || !liveDrafts.has(key, connection)) return
+    const composer = chatComposer(session.id)?.composer
+    if (!composer) return
+    const text = liveDrafts.take(key, connection)
+    if (!text) return
+    const current = composer.text()
+    const next = mergePending(current, text)
+    if (next === current) return
+    if (current && next.startsWith(current)) composer.insert(next.slice(current.length))
+    else composer.setText(next)
+    composer.focus?.()
+  }
+  /** Live owns the microphone and speaker: finish manual dictation and stop ordinary speech first. */
+  async function prepareLive() {
+    const turn = activeDictation
+    if (turn) {
+      if (turn.stage !== "stopping") void stopDictationTurn(turn)
+      notify("Voice", "Finishing dictation into the draft before starting Live conversation…", "default")
+      const deadline = Date.now() + STOP_STALL_MS
+      while (activeDictation && Date.now() < deadline && !ctx.signal.aborted) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      if (activeDictation) throw new Error("Dictation is still finishing. Try Live conversation again in a moment.")
+    }
+    speechQueue.length = 0
+    interruptedReply = undefined
+    await stopSpeaking().catch(() => {})
+  }
+
+  const desktopLive = createDesktopLive({
+    host: ctx,
+    keepAcrossChats: keepLiveAcrossChats,
+    onTarget: setLiveTarget,
+    voice: voice as any,
+    voiceId: () => activeVoice(),
+    silence: liveSilence,
+    // Host toasts have no warning variant; the cloud notice keeps its wording.
+    notify: (title, message, variant) => notify(title, message, variant === "warning" ? "default" : variant),
+    onPhase: setLivePhase,
+    onActive: active => {
+      if (!active) setLiveCaption(null)
+      setLiveOn(active)
+    },
+    // Live released the speaker on whatever path (stop, failure, refused
+    // start): play the ordinary replies that waited for it.
+    onReleased: () => flushSpeechQueue(),
+    onDestination: setLiveDestination,
+    restoreDraft: (chatKey, text, connection) => {
+      liveDrafts.add(chatKey, text, connection)
+      flushLiveDrafts()
+    },
+    view: showLiveWords,
+    beforeStart: prepareLive,
+    newID: () => crypto.randomUUID(),
+    signal: ctx.signal,
+    allowPrivateNetwork: hostEnv().TUI_VOICE_LIVE_ALLOW_PRIVATE === "1",
+  })
+  desktopLive.setMuted(liveMuted())
+  onCleanup(() => { void desktopLive.stop(false) })
+
+
+  // Track the pin from the moment Live starts, so closing its tab or losing
+  // its server is detected even before the first navigation.
+  createEffect(() => {
+    liveTarget()
+    ctx.sessions.current()
+    ctx.screen.current()?.composer?.model?.()
+    flushLiveDrafts()
+    desktopLive.checkRoute()
+  })
+
+  function toggleLive() {
+    if (ctx.signal.aborted) return
+    return desktopLive.toggle()
+  }
+
+  function setLiveMuted(next: boolean) {
+    prefs.set({ ...prefs.value, liveMuted: next })
+    desktopLive.setMuted(next)
+  }
+
+  function setLiveSilence(seconds: number) {
+    prefs.set({ ...prefs.value, liveSilence: Math.min(5, Math.max(0.2, seconds)) })
+  }
+
+  const liveLabel = () => {
+    switch (livePhase()) {
+      case "starting": return "Starting Live…"
+      case "listening": return "Live · listening"
+      case "transcribing": return "Live · hearing you"
+      case "thinking": return "Live · thinking"
+      case "speaking": return "Live · speaking"
+      case "error": return "Live · stopped"
+      default: return "Live"
+    }
+  }
+
   async function refreshClones() {
     try {
       const result = await voice.clones({ signal: ctx.signal })
@@ -1059,6 +1245,10 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   }
 
   function previewVoice(id: string) {
+    if (desktopLive.busy) {
+      setPreviewError("Live conversation is using the speaker. Turn Live off to preview voices.")
+      return
+    }
     speechQueue.length = 0
     void speak(voiceSample(id, clones()), ctx.sessions.current()?.id ?? "", id)
   }
@@ -1163,6 +1353,14 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
         error={cloneError}
         readAloud={readAloud}
         onSetReadAloud={next => toggleAuto("desktop-tab", next)}
+        liveOn={liveOn}
+        livePhase={liveLabel}
+        onSetLive={next => void desktopLive.set(next)}
+        liveMuted={liveMuted}
+        onSetLiveMuted={setLiveMuted}
+        liveSilence={liveSilence}
+        onSetLiveSilence={setLiveSilence}
+        liveDestination={liveDestination}
         keybinds={keybinds}
         keybindStatus={keybindStatus}
         onCaptureChange={active => setCapturing(active)}
@@ -1295,6 +1493,9 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       if (!readAloudReady || !readAloud()) return
       if (ctx.sessions.current()?.visit !== visit) return
       if (event.data.sessionID !== session.id) return
+      // Live speaks its own replies as a spoken summary; ordinary read-aloud
+      // never speaks them a second time.
+      if (desktopLive.ownsMessage(liveChatKey(session), event.data.assistantMessageID)) return
       const key = `${session.key}:${event.data.assistantMessageID}:${event.data.ordinal}`
       if (spoken.has(key)) return
       spoken.add(key)
@@ -1302,7 +1503,9 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       const text = String(event.data.text || "")
       // Never interrupt the reply already playing; queue this one and start it
       // when the current speech reports ready. Explicit read-last still stops.
-      if (speechRequest || speaking()) {
+      // While Live owns the speaker (on, or still finishing), an ordinary reply
+      // waits in the same queue and plays once Live releases it.
+      if (speechRequest || speaking() || desktopLive.busy) {
         queueReply(text, session.id)
         return
       }
@@ -1333,21 +1536,57 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
         })
         onCleanup(() => observer.disconnect())
       })
+      const backgroundLive = () => {
+        const target = liveTarget()
+        return keepLiveAcrossChats && liveOn() && target && target.chatKey !== liveChatKey(ctx.sessions.current())
+          ? target : null
+      }
       return (
-        <Show when={!ctx.sessions.current() && draftAvailable()}>
-          <div style={{display: "flex", "justify-content": "center"}}>
-            <ctx.ui.Button
-              size="small"
-              variant="ghost-muted"
-              icon="outline-audio"
-              onClick={() => void toggleDictation()}
-            >
-              {phase() === "transcribing" ? "Cancel transcription" :
-                phase() === "starting" ? (modelLoading() ? "Stop dictation (loading voice model…)" : detail() || "Stop dictation (opening mic…)") :
-                  listening() ? "Stop dictation (listening…)" : "Start dictation"}
-            </ctx.ui.Button>
-          </div>
-        </Show>
+        <>
+          <Show when={backgroundLive()}>
+            {(target: () => DesktopLiveTarget) => (
+              <div
+                data-tui-voice="live-background"
+                style={{
+                  padding: "8px 12px",
+                  "border-top": "0.5px solid var(--v2-border-border-base, #0000001a)",
+                  display: "flex",
+                  "flex-wrap": "wrap",
+                  "align-items": "center",
+                  gap: "8px",
+                }}
+              >
+                <span role="status" style={{
+                  "font-size": "13px",
+                  "font-weight": "440",
+                  color: "var(--v2-text-text-base, #161616)",
+                  "overflow-wrap": "anywhere",
+                }}>Live is on in {target().title}</span>
+                <ctx.ui.Button size="small" variant="neutral" onClick={() => {
+                  const {id, serverID} = target()
+                  ctx.tabs.open({server: serverID, id}, {focus: true})
+                }}>Return to chat</ctx.ui.Button>
+                <ctx.ui.Button size="small" variant="ghost" onClick={() => void desktopLive.stop()}>
+                  Turn Live off
+                </ctx.ui.Button>
+              </div>
+            )}
+          </Show>
+          <Show when={!ctx.sessions.current() && draftAvailable()}>
+            <div style={{display: "flex", "justify-content": "center"}}>
+              <ctx.ui.Button
+                size="small"
+                variant="ghost-muted"
+                icon="outline-audio"
+                onClick={() => void toggleDictation()}
+              >
+                {phase() === "transcribing" ? "Cancel transcription" :
+                  phase() === "starting" ? (modelLoading() ? "Stop dictation (loading voice model…)" : detail() || "Stop dictation (opening mic…)") :
+                    listening() ? "Stop dictation (listening…)" : "Start dictation"}
+              </ctx.ui.Button>
+            </div>
+          </Show>
+        </>
       )
     },
   })
@@ -1355,10 +1594,16 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   ctx.add(ComposerPill, {
     id: "voice",
     order: 10,
-    show: (): ComposerPillView => {
+    show: (input): ComposerPillView => {
       const active = listening() || phase() === "starting" || phase() === "transcribing"
-      const label =
-        phase() === "transcribing"
+      const live = liveOn()
+      const caption = live ? liveCaption() : null
+      const routed = input?.session
+      const visible = caption && desktopLive.showsWordsIn(routed) &&
+        caption.chatKey === liveChatKey(routed) && sameLiveConnection(caption.connection, liveConnection(routed))
+      const label = live
+        ? visible ? caption.label : liveLabel()
+        : phase() === "transcribing"
           ? "Transcribing…"
           : phase() === "starting"
             ? modelLoading() ? "Loading voice model…" : detail() || "Opening mic…"
@@ -1369,8 +1614,8 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
                 : "Voice"
       return {
         label,
-        icon: "outline-audio",
-        tone: listening() ? "warning" : speaking() ? "success" : undefined,
+        icon: live ? "speech-bubble" : "outline-audio",
+        tone: live ? (livePhase() === "speaking" ? "success" : "warning") : listening() ? "warning" : speaking() ? "success" : undefined,
         title: "Local voice",
         rows: [
           {
@@ -1382,6 +1627,21 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
             detail: transcript() ? transcript().slice(-60) : undefined,
             run: () => void toggleDictation(),
           },
+          {
+            id: "live",
+            label: live ? "Stop Live conversation" : "Start Live conversation",
+            icon: live ? "stop" : "speech-bubble",
+            detail: live
+              ? liveDestination()?.cloud ? `${liveLabel()} · cloud model` : liveLabel()
+              : "Hands-free chat with this chat's model",
+            run: () => void toggleLive(),
+          },
+          ...(live ? [{
+            id: "live-mute",
+            label: `Live reply sound: ${liveMuted() ? "Off" : "On"}`,
+            icon: (liveMuted() ? "circle-ban-sign" : "circle-check") as "circle-ban-sign" | "circle-check",
+            run: () => setLiveMuted(!liveMuted()),
+          }] : []),
           {
             id: "read",
             label: speaking() ? "Stop reading" : "Read last reply",
@@ -1447,6 +1707,22 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
     run: () => {
       if (capturing()) return false
       return toggleAuto("command")
+    },
+  }))
+
+  ctx.add(Command, (): Command => ({
+    id: "live",
+    title: "Voice: start or stop Live conversation",
+    description: "Hands-free spoken chat with this chat's model; speech stays on this machine",
+    keywords: "live conversation hands-free talk speak realtime",
+    section: "session",
+    bind: desktopCommandBind(keybinds(), "live", keybindRulesPlatform()) ?? undefined,
+    slash: { name: "voice-live" },
+    run: () => {
+      if (capturing()) return false
+      // Never keep the command pending for the whole run; the toggle decides
+      // On or Off from the state readable now.
+      void toggleLive()
     },
   }))
 

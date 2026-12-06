@@ -215,6 +215,11 @@ chmod 700 ~/.config/tui-voice
 $EDITOR ~/.config/tui-voice/config.json
 ```
 
+The file is read as UTF-8 with or without a byte-order mark (Windows
+PowerShell 5's `Set-Content -Encoding utf8` adds one). A file that is not valid
+JSON is reported by `voice_helper.py doctor` and ignored, so its `mic` and paths
+do not apply.
+
 Environment variables override the file. When neither is set, the plugin uses
 its own data directory, `~/.local/share/tui-voice/service` and
 `~/.local/share/tui-voice/voice` (or `$XDG_DATA_HOME`; on Windows

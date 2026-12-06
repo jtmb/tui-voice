@@ -1,5 +1,8 @@
 """Voice-model loading notifications and the idle-unload setting."""
 
+from contextlib import redirect_stdout
+import io
+import json
 import os
 from pathlib import Path
 import socket
@@ -7,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -115,6 +119,124 @@ class LoaderTests(unittest.TestCase):
 
 
 class SetIdleTests(unittest.TestCase):
+    def setUp(self):
+        # set_idle remembers the limit for future workers: never in the owner's directory.
+        private = tempfile.TemporaryDirectory()
+        self.addCleanup(private.cleanup)
+        self.root = Path(private.name)
+        state = patch.object(
+            helper.worker_state.host_platform,
+            "state_dir",
+            return_value=self.root / "state",
+        )
+        state.start()
+        self.addCleanup(state.stop)
+
+    def test_socket_and_log_overrides_do_not_move_the_idle_file(self):
+        socket = self.root / "endpoints" / "custom.sock"
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "TUI_VOICE_TTS_SOCKET": str(socket),
+                    "TUI_VOICE_LOG_DIR": str(self.root / "logs"),
+                },
+            ),
+            patch.object(helper, "worker_request", return_value=None),
+        ):
+            self.assertTrue(helper.set_idle(300)["ok"])
+        self.assertEqual(helper.remembered_idle(1800), 300)
+        self.assertTrue(
+            (self.root / "state" / "worker-control" / "idle.json").is_file()
+        )
+        self.assertFalse(socket.parent.exists())
+        self.assertFalse((self.root / "logs").exists())
+
+    def test_save_failure_is_a_command_failure_and_does_not_update_workers(self):
+        with patch.object(helper, "worker_request", return_value=None) as request:
+            self.assertTrue(helper.set_idle(600)["ok"])
+            before = sorted(p.name for p in helper.worker_state.directory().iterdir())
+            request.reset_mock()
+            with (
+                patch.object(
+                    helper.worker_state.os,
+                    "replace",
+                    side_effect=PermissionError("read only"),
+                ),
+                patch.object(
+                    sys, "argv", ["voice_helper.py", "warm", "--set-idle", "60"]
+                ),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                with self.assertRaises(SystemExit) as exit_code:
+                    helper.main()
+            request.assert_not_called()
+        self.assertEqual(exit_code.exception.code, 1)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["idle_saved"])
+        self.assertIn("Could not save the voice idle limit", result["error"])
+        self.assertEqual(helper.remembered_idle(1800), 600)
+        self.assertEqual(
+            sorted(p.name for p in helper.worker_state.directory().iterdir()),
+            before,
+        )
+
+    def test_save_while_the_worker_has_no_endpoint_is_applied_when_ready(self):
+        launched, release, ready = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+        updated, started_with, result = [], [], []
+        tts = self.root / "private-tts.sock"
+
+        def request(path, message, **_kwargs):
+            if Path(path) != tts or not ready.is_set():
+                return None
+            if message["operation"] == "status":
+                return {"pid": 1}
+            if message["operation"] == "set_idle":
+                updated.append(message["seconds"])
+                return {"idle_seconds": message["seconds"]}
+            raise AssertionError(message)
+
+        def launcher(command, **_kwargs):
+            started_with.append(command[command.index("--idle-seconds") + 1])
+            launched.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release startup")
+            ready.set()
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with (
+            patch.object(helper, "tts_socket", return_value=tts),
+            patch.object(helper, "TTS_PYTHON", Path(sys.executable)),
+            patch.object(helper, "worker_request", side_effect=request),
+            patch.object(helper, "validate_backend"),
+            patch.object(helper, "run_worker_launcher", side_effect=launcher),
+        ):
+            self.assertTrue(helper.set_idle(0)["ok"])
+            thread = threading.Thread(
+                target=lambda: result.append(helper.start_worker("tts", 0))
+            )
+            thread.start()
+            try:
+                self.assertTrue(launched.wait(5))
+                saved = helper.set_idle(60)
+                self.assertTrue(saved["ok"])
+                self.assertEqual(saved["applied"]["tts"], "not running")
+                self.assertEqual(updated, [])
+            finally:
+                release.set()
+                thread.join(5)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(started_with, ["0"])
+        self.assertTrue(result[0]["ok"])
+        self.assertEqual(
+            updated, [60], "the newly ready worker uses the last saved limit"
+        )
+
     def requests(self, running, supports):
         sent = []
 

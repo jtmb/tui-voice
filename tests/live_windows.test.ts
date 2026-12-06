@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { TUI_VOICE_BINDS } from "../src/keybinds.ts"
 import { readFileSync } from "node:fs"
 import {
   killTree,
@@ -173,7 +174,7 @@ test("Live never writes read-aloud and dictation completion always resolves", ()
     tuiSource.indexOf("async function toggleMute"))
   assert.doesNotMatch(live, /writeReadAloud|saveSetting\("readAloud"/)
   assert.doesNotMatch(live, /setMuted\(!readAloudEnabled\(\)\)/)
-  assert.match(tuiSource, /liveMode\.setMuted\(liveMuted\(\)\)/)
+  assert.match(tuiSource, /ownedMode\.setMuted\(liveMuted\(\)\)/)
   assert.match(tuiSource, /const \[liveMuted, setLiveMuted\] = createSignal\(false\)/)
 
   // Mute while Live is on routes to Live and returns before the read-aloud gate.
@@ -198,7 +199,10 @@ test("Live never writes read-aloud and dictation completion always resolves", ()
 test("Live is off by default, tabbed, and bound to Ctrl+Alt+L", () => {
   assert.match(tuiSource, /const \[liveEnabled, setLiveEnabled\] = createSignal\(false\)/)
   assert.match(tuiSource, /id: "tui\.voice\.live"/)
-  assert.match(tuiSource, /bind: "ctrl\+alt\+l"/)
+  // Ctrl+Alt+L stays the default; since 2026-12-04 it is the shared, rebindable
+  // `live` voice action (keybinds.ts TUI_VOICE_BINDS.live).
+  assert.match(tuiSource, /id: "tui\.voice\.live",[\s\S]*?bind: liveBinds\[0\] \?\? false/)
+  assert.deepEqual([...TUI_VOICE_BINDS.live], ["ctrl+alt+l"])
   assert.match(tuiSource, /tabOf\("tui", "live"\)/)
   assert.match(tuiSource, /id: "liveSilence"/)
   assert.match(tuiSource, /liveMode\?\.checkRoute\(\)/)

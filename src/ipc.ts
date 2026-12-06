@@ -15,16 +15,25 @@ export const Voice = Ipc.define({
         mic: Schema.optional(Schema.String),
         threshold: Schema.optional(Schema.Number),
         gain: Schema.optional(Schema.Number),
+        // Live conversation: run the helper's `listen` command on the same
+        // single microphone reservation and forward its turn events on `live`.
+        conversation: Schema.optional(Schema.Boolean),
+        silence: Schema.optional(Schema.Number),
       }),
       output: Schema.Struct({
         ok: Schema.Boolean,
         phase: Schema.String,
         error: Schema.optional(Schema.String),
+        // Echoed by a main process that runs Live conversation. A main loaded
+        // before Live existed drops the unknown `conversation` input and starts
+        // plain dictation; the window detects the missing echo and refuses.
+        conversation: Schema.optional(Schema.Boolean),
       }),
     },
     speak: {
       input: Schema.Struct({
         text: Schema.String,
+        phrases: Schema.optional(Schema.Array(Schema.String)),
         sessionID: Schema.String,
         voice: Schema.optional(Schema.String),
         requestID: Schema.String,
@@ -37,7 +46,17 @@ export const Voice = Ipc.define({
       output: Schema.Struct({ ok: Schema.Boolean }),
     },
     status: {
-      output: Schema.Struct({ listening: Schema.Boolean, speaking: Schema.Boolean }),
+      output: Schema.Struct({
+        listening: Schema.Boolean,
+        speaking: Schema.Boolean,
+        // Capability: this main runs Live conversation. Read before Live starts
+        // anything; a main loaded before Live existed omits it.
+        live: Schema.optional(Schema.Boolean),
+        // Older Live-capable mains omit this and drop the new speech fields.
+        liveSpeechProtocol: Schema.optional(Schema.Number),
+        // The turn whose recorder still holds the microphone; absent once it is gone.
+        captureTurn: Schema.optional(Schema.String),
+      }),
     },
     clones: {
       output: Schema.Struct({
@@ -83,12 +102,23 @@ export const Voice = Ipc.define({
       text: Schema.optional(Schema.String),
       detail: Schema.optional(Schema.String),
     }),
+    // One Live conversation capture event: speech_start, speech_end, partial (the
+    // words so far in a turn that is still open) or turn (the final words).
+    live: Schema.Struct({
+      turnID: Schema.String,
+      event: Schema.Literals(["speech_start", "speech_end", "partial", "turn"]),
+      turn_id: Schema.Number,
+      text: Schema.optional(Schema.String),
+      reason: Schema.optional(Schema.String),
+    }),
     speech: Schema.Struct({
       sessionID: Schema.String,
       requestID: Schema.String,
       phase: Schema.String,
       chunk: Schema.optional(Schema.Number),
       detail: Schema.optional(Schema.String),
+      /** On `playing` only: the validated length of the WAV about to play. */
+      seconds: Schema.optional(Schema.Number),
     }),
     clone: Schema.Struct({
       phase: Schema.String,

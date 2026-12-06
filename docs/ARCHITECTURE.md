@@ -16,6 +16,8 @@ worker transport described below.
 | `clone_store.py` | Cloned-voice library location, `clones.json` validation and atomic writes |
 | `voices.ts` | Shared curated Kokoro voice list for the TUI and Desktop surfaces |
 | `src/gui.tsx`, `src/main.ts` | Desktop composer pill, commands and voice library; main owns the local helper children |
+| `live_mode.ts`, `live_controller.ts`, `opencode_live.ts` | Live conversation run lifecycle, turn scheduling/barge-in/spoken summary, and the OpenCode v2 adapter (shared by TUI and Desktop) |
+| `src/live_desktop.ts` | Desktop Live binding and window controller: pinned chat and connection, main-process audio, native queue admission |
 | `package.json` | `./tui` and `./gui-experimental` entrypoints |
 | `README.md` | Product page for users |
 | `INSTALL.md` | Install guide: global vs project-local scope |
@@ -108,6 +110,402 @@ speechQueue → voice_helper.py say
   plugin can resume the interrupted position.
 - Read-aloud and dictation both use the same local models; no audio or speech
   request leaves the machine.
+
+## Live conversation flow (TUI and Desktop)
+
+```
+Ctrl+Alt+L / Voice pill or footer / Live tab switch   (Off by default)
+        │
+        ▼
+LiveConversationMode (live_mode.ts) + LiveConversationController (live_controller.ts)
+        │   shared by both surfaces; the host binding differs:
+        │   TUI      → opencode_live.ts over the TUI context
+        │   Desktop  → src/live_desktop.ts maps ctx.sessions / ctx.screen.composer.model()
+        │              / session.server.client + data onto the same adapter
+        ▼
+voice_helper.py listen --silence S   (TUI: spawned directly;
+        │                             Desktop: main's `dictation` Ipc with conversation:true,
+        │                             one microphone reservation shared with dictation)
+        ▼
+speech_start / partial / speech_end / turn  ──▶ controller ──▶ session.prompt (original chat, its model)
+   │                                  │
+   │                                  └─ onView(text, status) ──▶ Desktop: existing Voice footer
+   └─ partial: words from committed audio (helper: live_conversation.py,
+       opted in with `--partials`; Desktop also requests `--fast-preview`)
+                                             matching inbox delivery, then reply text
+                                                          │
+                                         speechText(): prose read; code, tables and
+                                         bare file lists → "Code/Table/File list skipped."
+                                                          ▼
+                                         voice_helper.py say (TUI) / main `speak` Ipc (Desktop)
+```
+
+- **Live words on screen.** `onView(text, status)` feeds a short label of
+  the newest recognized words to the existing Desktop Voice footer
+  (`showLiveWords` in `src/gui_renderer.tsx`), beside the original chat's
+  message box. It prefers complete words and fits a suffix of whole characters
+  for unspaced text. It's read-only and clears accepted text when the native inbox
+  takes over. It clears before draft recovery. In another chat, `window.bottom`
+  carries status and **Return to chat** / **Turn Live off** without words.
+  The TUI still shows a read-only line at `session.composer.top` when that slot
+  is mounted. It fits the latest words, hides outside the original session,
+  and keeps the footer one row tall. Without the slot, TUI Live works without
+  captions. A helper exit before a final can recover its last unsent partial.
+- **Desktop fast preview.** The helper cuts shorter, non-overlapping chunks
+  at quiet gaps. The final reuses the same recognition results, and repeated
+  words across a short cut are not removed as duplicates. The existing hard
+  chunk limit stays in place when there is no clear gap. A single worker handles
+  recognition, and short
+  cuts are skipped under load. The TUI's chunking is unchanged. Earlier
+  speculative reads of the same audio were rejected: they could delay a final,
+  make a busy recognizer look absent, or leave abandoned audio queued. The
+  earlier Desktop strip was measured in Chromium at 260 px; that measurement
+  does not cover the Voice footer. The worker was also hardened:
+  `stack/asr_worker.py` now answers through `reply()`, which survives a client that has
+  already left (before, that write could end the worker); it takes effect when the speech
+  stack's worker file is next refreshed by `setup_stack.py`.
+- **Live speech latency (2026-12-06).** Desktop did not prewarm the voice
+  model; one `say` helper per sentence paid most of the cold load repeatedly.
+  An early synthesis-only test took 5.97 s cold versus 1.1–1.4 s warm for one
+  sentence. `listen` now requests a warm speech worker in the background for
+  Live only. `LiveConversationController.play` starts the first available
+  sentence immediately and batches only text already waiting (same playback
+  turn, up to 700 characters). Desktop passes the settled sentence boundaries
+  to `say --stdin-phrases` (bounded JSON over stdin). `say` starts with the
+  first sentence of the batch and prepares the next one while it plays.
+  Joining a batch into one synthesis had fewer player starts but left longer
+  silences at batch boundaries. Keep the sentences separate without starting
+  extra helper processes. Ordinary read-aloud retains the original input
+  format. This reduces work but cannot guarantee gapless playback.
+  - A warm-worker miss still allows ordinary CPU speech to synthesize cold.
+    Automatic warming and restart attempts share a nonblocking lock and
+    30-second failure record across helper processes, separate from the
+    microphone's worker start lock. If private state is unavailable, automatic
+    recovery is skipped; explicit `warm --start` remains available.
+    CPU synthesis-only `say --no-play` does not start automatic recovery.
+  - `warm --set-idle` persists the limit before applying it to running workers.
+    A failed save returns a nonzero exit and leaves running workers unchanged.
+    New workers use the saved limit unless an explicit command-line or
+    environment limit takes precedence at launch. A save that lands while a
+    worker is starting is applied when that worker first answers, even if
+    there was no endpoint when the settings command looked. Updates to a
+    ready worker serialize on its own settings lock, not the startup lock.
+    The files live under `worker-control`
+    in the local Voice state directory (`%LOCALAPPDATA%\tui-voice\state` or
+    `$XDG_STATE_HOME/tui-voice`, default `~/.local/state/tui-voice` on POSIX).
+    Socket/log overrides cannot redirect these files. The directory and files
+    must be user-private; a file is saved by replacing it with a unique private
+    temporary file, not by rewriting it under another process.
+  - The helper emits `playing` with a measured WAV duration before handing
+    audio to the player and `played` after it returns successfully. Desktop
+    main passes these records to the owning window. For a valid WAV chunk of
+    at most five minutes, the window allows its announced duration plus 90 s;
+    a matching completion then re-arms the 90 s allowance for the next event.
+    A missing or invalid duration gets no extra time. Installing this relay
+    requires a fresh Desktop main; a window reload alone is not proof that
+    the relay is running.
+- **Live handshake (introduced 2026-12-05).** Installing a new bundle into a running
+  Desktop reloads the window's code but not main's. A main loaded before Live
+  existed drops the unknown `conversation` input and starts plain `dictate`, so
+   nothing would ever be sent. The guards are:
+  1. **Before anything starts**, the window reads main's `status` (read-only)
+       and requires `live: true` plus `liveSpeechProtocol: 2`. Protocol 1
+       and older main processes are refused before capture. On a mismatch, Live turns off with
+     `LIVE_MAIN_OUTDATED` ("different versions… Quit and reopen OpenCode…
+     Nothing was recorded or sent"). No capture, no dictation finish, no
+     read-aloud stop. A D7-era main also lacks the field and is refused here.
+     That is a version mismatch, not proof that it cannot run Live.
+  2. **During start**, capture events are held until main's start answer echoes
+     `conversation: true`. Until then a resting "listening" phase is shown as
+     "starting" (`CaptureGate`).
+  3. **Without the echo**, held events are dropped and the turn ends through the
+     bounded `abandon`. The message says the microphone turn stopped only if
+     main confirmed it (`LIVE_MAIN_MISMATCH_STOPPED`); otherwise
+     `LIVE_MAIN_MISMATCH_UNCONFIRMED`.
+  4. **An unconfirmed start** (its answer lost past `LIVE_START_REPLY_TIMEOUT_MS`,
+     10 s, or the request rejected on the window's side) may already be
+     recording. Held events are dropped, that exact turn is abandoned with
+     release verification before the capture settles, and a late answer is
+     ignored (`LIVE_START_LOST_STOPPED` / `LIVE_START_LOST_UNCONFIRMED`). A
+     start that main itself refused never reserved the microphone.
+  **Confirmed means the recorder is gone, not that main answered.** Main
+  acknowledges `abandon` (or reports a turn "no longer active") as soon as it
+  ends the turn; the recorder may still be exiting. `status` therefore reports
+  `captureTurn`, the turn whose recorder still holds the microphone, cleared only
+  in `releaseCapture`. The window counts a stop as confirmed only when, within
+  `LIVE_RELEASE_TIMEOUT_MS` (8 s), `status` no longer names its turn. That
+  deadline is one independent timer for the whole check: a `status` request that
+  never answers still ends it as unconfirmed, and a late reply is ignored. A
+  capture that already ended ignores later `stop` and `cancel` calls, so its
+  outcome is reported once.
+  An older window needs nothing from a newer main: it sends no capability
+  request and ignores the extra fields.
+- **Speech gate (2026-12-05).** `live_conversation.py` gates speech exactly as
+  dictation does: the threshold setting (default −35) is calibrated as a peak
+  gate, but `audible` measures RMS, so the gate sits 18 dB lower
+  (`RMS_CALIBRATION_DB`: −53 dBFS RMS by default). It keeps 0.6 s of audio from
+  before detection (`PREROLL_SECONDS`, like `voiced_span`'s lead). Before this,
+  Live's gate was 18 dB stricter than dictation's. At ordinary microphone levels,
+  soft words never started a turn, and quieter stretches counted as silence,
+   ending the turn early ("Hello." | "is alive."). In a controlled synthetic
+   check with local Whisper, the fixed input produced 0/32
+  word errors at 0, −12 and −20 dB, where the old gate gave "Hello. | this thing
+  alive." at −12 dB and nothing at −20 dB.
+- **Noise floor (2026-12-05, Reviewer finding).** A lower gate alone let steady
+  room noise above −53 dBFS count as speech, so a turn never reached its pause.
+  The noise floor is the quietest 20 ms frame of the last
+  `NOISE_WINDOW_SECONDS` (3 s), in and out of a turn. A frame starts speech
+  only when it is `NOISE_MARGIN_DB` (10 dB) above the floor. An open turn holds
+  while frames stay `HOLD_MARGIN_DB` (8 dB) above it (hysteresis). A sound that
+  has stayed within `STEADY_DB` (6 dB) for `STEADY_SECONDS` (1 s) becomes the
+  floor at once, so steady noise ends a turn in about 1 s. Speech dips to the
+  background between words, well over 8 dB, so the floor never learns the voice
+  (Reviewer rounds 2–3). Tests pin both sides of the hold margin: word gaps
+  9.1 dB below speech stay one turn; background swinging 6.85 dB ends it.
+  Speaking the moment Live starts is detected at the first gap between words;
+  the 0.6 s pre-roll keeps the start.
+  Limits: background that swings more than 8 dB (a TV, music, other voices)
+  cannot be told from speech by level alone and keeps a turn open. A sustained,
+  unvarying sound held over 1 s (a long "ummm") counts as steady and can end
+  the turn.
+   Synthetic check (3 turns expected): every turn ends
+  on the pause, in silence and under −60 and −47 dBFS noise. 7 of 9 cases give
+  exactly 3 turns and 0/32 errors. Under −47 dBFS noise, −12 dB speech gives 5
+  turns and 1/32 errors; −20 dB speech, almost at the noise level, gives 4 turns
+  and 13/32 errors.
+  This level-only rule is now the fallback (below).
+- **Local speech model (2026-12-05, owner decision).** Four Reviewer rounds
+  showed that loudness alone cannot tell speech whose quiet parts sit close to
+  its loud parts from noise that varies as much. It also cannot tell a fan
+  switching on from a voice in its first 100 ms, which interrupts a reply. The
+  owner chose to use the local Silero VAD model (1.2 MB ONNX), already shipped
+  with faster-whisper in the speech stack. Nothing is downloaded and no audio
+  leaves the machine. `live_vad.py` streams it at 512 samples (32 ms) with 64
+  samples of context and carried state. Only a voice the model hears (score
+  ≥ 0.5, above the calibrated gate) starts a turn. Only the model (≥ 0.35)
+  keeps a turn open, so noise the model rejects never holds one, steady or
+  pulsing (Reviewer round 5). The model scores 32 ms windows, so a word's first
+  frames can read "no voice". A loud frame it has not yet confirmed defers the
+  end of a turn for at most `VAD_GRACE_SECONDS` (0.1 s) and never resets the
+  pause timer. A real 0.78 s gap had measured as 0.80 s and split "Hello. |
+  this thing alive." before the grace. `load()` proves the model can score a
+  window of silence before Live reports "ready", then resets its state. Every
+  later score is checked as well: an error, or a score outside 0–1 (NaN
+  included), is a failure. A model that fails mid-capture drops any pending
+  grace, falls back to the level rule, and `voice.log` records
+  "live speech model failed; level gate used". When numpy, onnxruntime or the
+  model is missing, `voice.log` records "live speech model unavailable" with the
+  reason, and Live uses the level rule.
+  Synthetic check (`check-live-accuracy.log`, real Silero and Whisper; speech
+  at 0/−12/−20 dB × silence/−60/−47 dBFS noise):
+  - turns: all 9 cases give exactly 3 turns, ended by silence (level only: 7/9);
+  - words: 0/32 errors in 8 cases, 1/32 for −20 dB speech under −47 dBFS noise
+    (level only: 13/32);
+  - a fan switching on after silence at −60, −47 or −40 dBFS starts no turn
+    (level only: 2 false turns);
+  - pulsing noise after "Hello." (200 ms at −50 and −40 dBFS) ends the turn at
+    2.28 s (level only: held open until stopped).
+  Cost: speech_start comes 147–187 ms after the first word, against 87–147 ms,
+  so a reply is interrupted about 60 ms later.
+  Remaining limits: other voices (a TV, people nearby) are voices to the model
+  too. Speaker playback of Live's own reply counts as speech; headphones are
+  advised in the start notice.
+- Speaking over a reply (`speech_start`) stops playback and marks the reply
+  `silenced` (`silenceResponse`): its remaining text is never spoken, but the
+  model's work is **not** cancelled. Before 2026-12-05 it called
+  `cancelResponse`, which ends in `deps.interrupt()` and aborted a running
+  agent's tool calls (a command was cancelled mid-run). Owner decision
+  2026-12-05, "Stop voice, queue words".
+- **Desktop queue admission.** On normal finalization the controller mints a
+  native message ID and submits it with `delivery: "queue"` through
+  `session.prompt`. OpenCode owns the queued row while an older reply runs;
+  delivery adds one chat message. Partials never submit, and a steer (input
+  injected mid-reply) is never used. A busy or unreadable status at submit
+  suppresses `resume`, the request to wake queued work, even if the chat
+  becomes idle during preflight. Only confirmed idle can request a wake.
+  OpenCode normally drains the queue between turns; already accepted text may
+  remain queued after explicit Stop or at the exact idle boundary. Live makes
+  no automatic mutating retry to resolve an uncertain send or cancellation.
+- **TUI hold.** While a reply is executing,
+  `readyTurns` returns nothing, so spoken turns wait. "Executing" is the reply
+  Live sent **or the chat's own state** (`deps.chatBusy`, from the adapter's
+  `status(sessionID)`), so a reply typed in the chat is respected too. A held
+  turn is sent when an execution ends. `session.execution.interrupted` carries a
+  reason: only `user` (the chat's Stop button) sends the held words; `shutdown`,
+  `superseded` and `inactivity` return them to the message box and start no new
+   work. The adapter still submits with `delivery: "queue"`.
+   A missed start or end notice is reconciled by the hold watch: while words are
+  held, the chat's status is read every second, and two idle readings in a row
+  close a stale reply and send the words. If Live's message was never seen
+  delivered, the inbox is asked first (`deps.isPending`, read-only): a message that
+  is still listed, or an inbox that cannot be read, leaves everything held so OFF can
+  still cancel it; only "no longer listed" means the delivery notice was lost and the
+  reply is over. The read takes time, so when it returns Live rechecks that delivery
+  has still not been seen, that the chat reads idle right now, and that the two idle
+  readings still hold; otherwise the answer is stale (the message may have been
+  delivered and its reply started meanwhile) and the reply is left open. Delivery, and any
+  accepted event on Live's reply, also reset the count of idle readings, so readings
+   taken before the reply began are never combined with one new idle poll to close it.
+   A running chat has no deadline. A non-Stop interruption also restores words
+   whose transcript arrives later (`returnHeldWords`, `returnOnly`).
+- **Inbox ownership and recovery.** `session.interrupt` is chat-wide and
+  "does not delete pending input". Live leaves it to the chat's Stop control.
+  Off and failures stop speech and withdraw only the run's own still-pending
+  IDs via `session.inbox.cancel`; on Desktop that call stays on the pinned
+  original connection. Live never adopts a different ID from an acknowledgement
+  or matches by text. Only known unsent or confirmed withdrawn words return
+  to the original draft once; delivered words stay in chat. Unknown results
+  tell the user to check the chat. Cleanup failures are reported separately
+  if Live already failed. On Desktop, `LiveDraftQueue` holds recoverable text
+  until the original chat and connection are visible again.
+  A matching `session.inbox.delivered` gives Live speech ownership, not the
+  prompt acknowledgement. Newer matching delivery retires older Desktop
+  speech; old reply events cannot attach to the new reply. TUI hosts without
+  inbox support retain their earlier dispatch-based event handling.
+- A Desktop run keeps the original server, session, shell tab, connection and
+  model. On hosts with the bottom slot and a way to return to the original tab,
+  a confirmed run can continue while another route is visible. Closing or
+  replacing the tab, archiving/deleting/moving the chat, losing its connection,
+  or changing the original model (including its variant) stops the run. A
+  background send reads the original committed model again before dispatch;
+  it never uses the visible composer's model or writes a model selection from
+  the background. The shared adapter still checks the original location and
+  endpoint. Location/provider/model updates invalidate an in-flight check.
+  Later host model changes also stop Live and can cancel only Live's
+   own pending messages. The prompt API has no atomic model precondition, so
+  this is verification before send, not a guarantee against concurrent server
+  changes between checks and delivery. Older hosts and in-flight startup
+  retain stop-on-switch. A window close ends main's capture and kills the
+  helper tree (`taskkill /PID <pid> /T /F` on Windows).
+  Draft recovery also matches the original connection: reconnection can reuse
+  both IDs, so words stay held rather than being pasted into a replacement.
+- A chat on a remote OpenCode server (`ServerRef.local === false`) is classified
+  cloud by the adapter (`remoteServer`), whatever its model's `baseURL` says.
+- OFF trusts only main's answer: a stop refused for any reason other than "no
+  longer active", or one that never reaches main, falls back to `abandon`; if
+  that is not confirmed either, Live keeps waiting for main's terminal event
+  until the drain deadline. Cancel then waits at most 3 s for main's abandon
+  answer, always removes its listeners, and reports an unconfirmed close rather
+   than claiming the helper ended. The drain deadline also bounds stopping
+   playback. Each spoken phrase has a 90 s bound; on timeout that exact playback
+  request is stopped. Main ends a request superseded in the same window with
+  `ready`.
+- Capture teardown ends the whole helper tree: Windows `taskkill /PID <pid> /T
+  /F`; POSIX spawns the helper as a process-group leader (`detached`) and sends
+  SIGTERM/SIGKILL to the group (`hostKillGroup`), never the graceful SIGUSR1.
+- The helper's exit is not the recorder's exit. On Windows the helper (and,
+  for `dictate`/`listen`, the re-exec launcher main actually holds) first joins a
+  kill-on-close job object whose only handle it owns (`contain_this_process`),
+  and only then starts any child. Every child is a job member from its creation,
+  so a crash or a forced kill of the launcher or the helper ends the recorder,
+  with no window in between. If Windows refuses containment, nothing that could
+  record is started (`start_recorder` / `contain_capture` raise; the launcher
+  prints `{"ok":false}` and exits 1). The helper reports its recorder
+  (`{"event":"capture","pid":N}`); main releases the microphone only when that
+  recorder (Windows) or the helper's whole group (POSIX, after a group SIGKILL)
+  is confirmed gone, otherwise new captures are refused with the cleanup error
+  until it is. Main never kills a pid it cannot prove is the recorder.
+  Playback (`say`) contains its launcher the same way: main ends a `say` (a
+  stop, a barge-in) with `taskkill /T`, whose tree snapshot can miss the stack
+  child the launcher is creating at that moment; that child would synthesize
+  and play a sentence after the stop. The job ends it regardless. If Windows
+  refuses, audible `say` is not started (`PLAYBACK_NOT_BOUND`), since a stop
+  could miss it; silent synthesis (`say --no-play`, the warm-worker check) runs
+  as before. The launcher reads that option with main()'s own parser
+  (`build_parser`, `plays_audio`), so abbreviations argparse accepts agree. `warm`, `transcribe` and `clone` are not contained, so the workers they
+  start stay in whatever job the owner runs Voice in, as before.
+  The warm ASR and TTS workers are not part of a capture: they are reused by
+  the next turn and unload when idle. The job allows breakaway, and only their
+  `--start` launcher asks for it (`run_worker_launcher`,
+  `CREATE_BREAKAWAY_FROM_JOB`) and only when Voice contained the process itself
+  (breakaway also leaves outer jobs, so an uncontained process never asks), so
+  a normal OFF or a crash ends the recorder but
+  never the loaded recognizer. If an enclosing job forbids breakaway, the worker
+  starts inside the job as before (and is loaded again next time).
+- Ordinary read-aloud never speaks a reply Live owns. Ownership is recorded per
+  reply, keyed by server + chat + message (bounded to 512 replies), so a reply
+  with the same ID elsewhere is read normally and refused starts cannot evict a
+  record. A reply Live does not own that completes while Live is on, starting
+  or still finishing (for example in another chat) waits in the read-aloud queue
+  and is read once Live reports the speaker released (`onReleased`, fired once
+  on every path: stop, failure, refused start). Read the last reply and voice previews
+  are refused while Live is on.
+- The spoken summary reads only settled text of an unfinished line: whole
+  sentences (or whole words of a long run) before any `|`, so a growing word,
+  URL or table header is never spoken and then retracted. A sentence mark at
+  the very end of the stream waits for the next character ("example." may
+  become "example.com", "[Read?]" a link).
+- Code blocks follow CommonMark's block structure (`live_controller.ts`
+  `continueContainers` / `openContainers`). Each line first continues the open
+  block quotes (`>`) and list items (their content indentation), outermost
+  first, then opens new ones (`> `, `- `, `1. `, `- > - `). A fence is a
+  ```` ``` ```` or `~~~` marker at most three spaces into its containers' content;
+  inside it only the fence's own containers are consumed, so a `>` or a list
+  marker in the code is code. A fence ends at its closer, or with a container
+  that is not continued (CommonMark gives fences no lazy continuation), and the
+  line is then read afresh. Indented code is four columns into the containers'
+  content where no paragraph is open. The paragraph belongs to the block that
+  holds it: a container that ends takes it along, and a newly opened quote or
+  item starts without one. The rules that decide this are followed: lazy
+  continuation lines keep their containers (an ATX heading, an HTML block start,
+  a fence, a break, a quote or an item is never a lazy line); a setext underline
+  (`---`, even `- `), an ATX heading, a thematic break (also inside an item,
+  `+ ***`) and an HTML block (until a blank line) leave no paragraph open; an
+  item that starts empty (or an ordered one not numbered 1) cannot interrupt
+  one; tabs in the container prefix count to four-column tab stops
+  (`>\t````` is a fence). Only spaces and tabs count as blank or as
+  indentation (`isBlank`; a line of U+00A0 is content and ends a list item),
+  only spaces or tabs may follow a closer, and a backtick fence's info string
+  may not contain a backtick.
+- Each line's Markdown block state (containers, fence, HTML block, indented
+  code, open paragraph) is decided first and from Markdown alone. The speech
+  filters that come after it (diff, table, file list, prose) only choose what is
+  spoken and never change that state, so a diff-looking or table line is still
+  paragraph text to the parser (`@@ x @@` then `2. ~~~` is not a fence).
+- HTML blocks follow CommonMark's seven start conditions with their own ends
+  (a comment until `-->`, `<pre>`/`<script>`/`<style>`/`<textarea>` until the
+  closing tag, `<?` until `?>`, `<!X` until `>`, CDATA until `]]>`, block tags
+  and a lone tag until a blank line; a lone tag cannot interrupt a paragraph).
+  Nothing inside one opens a fence or any other block, and its lines are
+  skipped as markup with the code cue.
+- The Desktop renders replies with `marked`, which reads some of these
+  differently. A second, lenient reading runs beside the strict one: a fence
+  marker after any indentation, quote and list markers (on a line that is not
+  indented code) opens a fence, and a fence whose quote ends stays open until a
+  closer. A line is spoken only when neither reading puts it in code, so this
+  can only skip more. Inline code spans are part of a sentence and are read as
+  words.
+- Evidence (2026-12-04, scratch differential fuzz of random nested
+  quote/list/fence/table/heading/HTML documents against the CommonMark reference
+  parser `commonmark` 0.31.2; script in
+  `docs/planning/operations/desktop-live-fuzz/fence_fuzz.mjs`): all 652
+  official CommonMark 0.31.2 spec examples, final and streamed character by
+  character, and 15,000 documents joining spec examples with generated lines
+  leak no code-block line and never revise a prefix; 0 of 249,954 generated
+  documents leak, and 0 of 15,000 streamed leak or revise (an unfinished line is
+  judged with its tabs expanded to tab stops, like a complete one). Stated
+  limit: `marked` 17.0.1 expands tabs as fixed four columns (also after list
+  markers: `- \tx` is code to it, text to CommonMark). A lenient rule skips a
+  line whose leading tabs make it indented code that way, but a tab after a list
+  marker is not modelled: against `marked`, 38 of 49,979 adversarial documents
+  leak one line without tab-after-marker prefixes, 707 of 49,993 with them.
+- A paragraph that holds only link reference definitions (`[ref]: /url`, with
+  a destination or title on the next lines; `definitionLength` follows the
+  spec: a label of at most 999 source characters, escapes included, a bare
+  destination whose parentheses are escaped or balanced, a title that may span
+  lines but not a blank one) has no text: a setext underline
+  under it is not a heading (`===` stays paragraph text, spec example 216), and
+  its definition lines are not spoken. Paragraph lines are compared without
+  their leading spaces and tabs, as CommonMark keeps them (`    [b]: /two`
+  continues a definition list). While streaming, an unfinished line that may
+  still be (part of) a definition (it starts with `[`, or the open paragraph's
+  text after its definitions is empty or still starts with `[`, as after a bare
+  `[ref]:`) is held, so a destination or title is never spoken and then
+  withdrawn. Stated limit (cosmetic, not code): a complete `[ref]:` line whose
+  destination only follows on the next line is spoken, final and streamed
+  alike, because each complete line is decided once. A line is spoken from its
+  content after
+  all its quote and list markers, so nested list numbers are not read out.
 
 ## Warm workers
 
@@ -301,6 +699,7 @@ installs working through `paplay` and `-f pulse`.
 | TTS socket | `$XDG_RUNTIME_DIR/tui-voice/tts.sock` | `TUI_VOICE_TTS_SOCKET` |
 | ffmpeg | WSL2: WinGet auto-discovery. Linux: system `ffmpeg` | `TUI_VOICE_FFMPEG` |
 | Playback tool | Linux: auto-detected local player | `TUI_VOICE_PLAYER` |
+| Live speech model | Silero VAD shipped with faster-whisper (`faster_whisper/assets/silero_vad_v6.onnx`); level gate if absent | `TUI_VOICE_VAD_MODEL` |
 | Capture backend | pulse when a server is reachable, else ALSA | `TUI_VOICE_CAPTURE` (`pulse`/`alsa`) |
 | Windows interop tools | Discovered from the live install | `TUI_VOICE_CMD`, `TUI_VOICE_POWERSHELL` |
 | Microphone | automatic real-input selection | `TUI_VOICE_MIC` |
@@ -310,8 +709,9 @@ The paths are local. Speech never uses a cloud service, ADB, or Control Center
 API. Optional Live Conversation sends only finalized text turns to the model
 selected in OpenCode; `opencode_live.ts` classifies that model's endpoint as
 local (loopback, or RFC1918/ULA behind `TUI_VOICE_LIVE_ALLOW_PRIVATE=1`) or cloud,
-and the TUI shows a cloud notice when turns and replies leave the machine. Audio
-and speech processing stay local either way.
+and the TUI and the Desktop Live tab show a cloud notice naming the model when
+turns and replies leave the machine. Audio and speech processing stay local
+either way.
 
 ## Error log
 

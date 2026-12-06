@@ -11,6 +11,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import wave
@@ -33,12 +34,12 @@ finally:
         signal.signal(_sig, _handler)
 
 
-def wav_result(frames=240):
+def wav_result(frames=240, rate=24000):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
         audio.setnchannels(1)
         audio.setsampwidth(2)
-        audio.setframerate(24000)
+        audio.setframerate(rate)
         audio.writeframes(b"\0\0" * frames)
     return {
         "wav": base64.b64encode(buffer.getvalue()).decode(),
@@ -271,7 +272,7 @@ class HelperBugTests(unittest.TestCase):
             calls.append(chunk)
             return wav_result()
 
-        def fake_play(path):
+        def fake_play(path, seconds):
             played.append(path.name)
 
         with (
@@ -289,6 +290,94 @@ class HelperBugTests(unittest.TestCase):
         self.assertTrue(played[0].endswith("-0.wav"))
         self.assertTrue(played[-1].endswith(f"-{len(played) - 1}.wav"))
         self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_long_wav_reaches_the_external_player_with_a_proportional_timeout(self):
+        out = io.StringIO()
+        with (
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(
+                helper, "warm_speak", return_value=wav_result(105000, rate=1000)
+            ),
+            patch.object(helper.audio_backend, "native_playback", return_value=False),
+            patch.object(
+                helper.audio_backend,
+                "playback_command",
+                return_value=["silent-test-player"],
+            ),
+            patch.object(helper, "run", return_value=(0, "", "")) as run,
+            redirect_stdout(out),
+        ):
+            self.assertTrue(helper.say("Single long chunk.")["ok"])
+        run.assert_called_once_with(["silent-test-player"], timeout=115)
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertIn({"event": "playing", "chunk": 0, "seconds": 105}, events)
+        self.assertEqual(events[-1], {"event": "played", "chunk": 0})
+
+    def test_truncated_wav_does_not_announce_its_header_length(self):
+        result = wav_result(105000, rate=1000)
+        result["wav"] = base64.b64encode(base64.b64decode(result["wav"])[:100]).decode()
+        out = io.StringIO()
+        with (
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", return_value=result),
+            patch.object(helper, "play", return_value=False) as play,
+            redirect_stdout(out),
+        ):
+            self.assertTrue(helper.say("Chunk with a bad header.")["stopped"])
+        self.assertIsNone(play.call_args.args[1])
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(events[-1], {"event": "playing", "chunk": 0})
+
+    def test_live_batch_cli_preserves_boundaries_and_prepares_next_during_playback(
+        self,
+    ):
+        parts = ["First sentence.", "Second sentence.", "Third sentence."]
+        requested, played = [], []
+        started_next = threading.Event()
+        finish_next = threading.Event()
+        self.addCleanup(finish_next.set)
+
+        def synth(text, voice_id):
+            requested.append(text)
+            if text == parts[1]:
+                started_next.set()
+                if not finish_next.wait(5):
+                    raise RuntimeError(
+                        "second sentence was not prepared while the first played"
+                    )
+            return wav_result()
+
+        def play(path, seconds):
+            played.append(path.name)
+            if len(played) == 1:
+                self.assertTrue(started_next.wait(5))
+                finish_next.set()
+            return True
+
+        with (
+            patch.object(sys, "argv", ["voice_helper.py", "say", "--stdin-phrases"]),
+            patch.object(sys, "stdin", io.StringIO(json.dumps(parts))),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", side_effect=synth),
+            patch.object(helper, "play", side_effect=play),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as status:
+                helper.main()
+        self.assertEqual(status.exception.code, 0)
+        self.assertEqual(requested, parts)
+        self.assertEqual(len(played), len(parts))
+
+    def test_live_batch_rejects_non_sentences_and_over_budget_before_synthesis(self):
+        with (
+            patch.object(helper, "warm_speak") as synth,
+            redirect_stdout(io.StringIO()),
+        ):
+            for parts in ([], ["only one"], ["a", 2], ["a", "x" * 700]):
+                with self.subTest(parts=parts), self.assertRaises(SystemExit) as status:
+                    helper.say(parts)
+                self.assertEqual(status.exception.code, 1)
+        synth.assert_not_called()
 
     def test_say_creates_private_progress_directory(self):
         progress = self.root / "runtime" / "speech-job.json"

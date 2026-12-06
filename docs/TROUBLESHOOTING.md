@@ -10,6 +10,64 @@
 - If a TUI was already running when the path changed, it may still hold the old
   generation. Reopening is the reliable fix.
 
+## Desktop: Live says "listening" but nothing is sent, or asks to reopen OpenCode
+
+After the Voice plugin is updated while the Desktop app is running, the window
+loads the new code but the app's background (main) process keeps the old code
+until OpenCode is quit and reopened. The window requires Live protocol 2
+before starting the microphone. A mismatch shows "Voice in this window and in
+OpenCode's background process are different versions. Quit and reopen OpenCode
+to use Live conversation. Nothing was recorded or sent." Earlier builds showed
+"Live · listening" and did nothing.
+
+- Quit OpenCode completely (all windows) and reopen it.
+- Check without recording: the fresh app log
+  (`%APPDATA%\ai.opencode.desktop\logs\<run>\main.log` on Windows) records
+   `tui-voice Desktop main ready: build=… liveSpeechProtocol=2` after Voice
+  registers its main-process interface. Match the build identifier shown in
+  Voice settings to the startup line. The installed file or a service listing
+  alone does not show what Desktop main loaded.
+
+## Live is on, but what I say waits while the agent works
+
+Speaking silences the old reply's voice at once. The chat's Stop button
+controls the model's work. Before the 2026-12-05 change, speaking could
+cancel that work, including running commands.
+
+- **Desktop:** While you're speaking, the Voice footer in the original chat
+  shows a short read-only preview. After a normal pause finishes the turn,
+  look for the message in OpenCode's queue while the older reply runs.
+  Already queued text can stay there after Stop or if the reply ends just
+  as the turn enters the queue. Check the queue and chat before repeating it.
+  Turning Live Off withdraws only its own still-pending messages. The original
+  draft gets only words known to be unsent or confirmed withdrawn. If Live
+  could not confirm the result, check the chat.
+- **TUI:** Live holds finished words until the current reply ends, including
+  a reply you typed. The chat's Stop button lets the held turn go next;
+  other interruptions return the held words to the draft.
+
+## Live misses words or sends half a sentence
+
+Before 2026-12-05, Live's speech gate was 18 dB stricter than dictation's.
+Words spoken at a normal level could be dropped, and a sentence could be sent in
+pieces ("Hello." then "is alive."). Live now hears the same quiet speech as
+dictation. It uses the local speech model (Silero, shipped with the speech
+stack; no audio leaves the machine) to tell a voice from a fan or hum, so
+background noise neither starts a turn nor interrupts a reply.
+
+- If a natural pause still ends your turn too early, raise **Voice settings →
+  Live → Pause before sending** (0.8 s by default; 1.2 s keeps most sentences
+  together).
+- `voice.log` records `live speech model ready` at each Live start. If it says
+  `live speech model unavailable`, the reason follows: the stack's
+  `onnxruntime` or the model file is missing. Live then uses loudness alone,
+  and varying noise can keep it listening without sending. Run
+  `python setup_stack.py --install` to repair the stack, or point
+  `TUI_VOICE_VAD_MODEL` at a `silero_vad_v6.onnx`.
+- Other voices (a TV, people nearby) are voices to the model too. If Live
+  starts on its own spoken replies, use headphones. In the terminal app you can
+  also raise **Speech threshold**; the Desktop app always uses the default
+  (−35).
 ## Button is in the wrong place
 
 The owner requirement is fixed: `🎙` microphone icon must stay in the **bottom prompt footer**.

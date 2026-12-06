@@ -1,5 +1,5 @@
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
-import { createEffect, createSignal, For, onCleanup } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { spawn, execFileSync, type ChildProcess } from "node:child_process"
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -11,6 +11,7 @@ import type { DraftOrigin } from "./live_draft"
 import { DraftQueue } from "./src/draft_queue"
 import { createOpenCodeLiveAdapter } from "./opencode_live"
 import { LiveConversationMode, type LiveCapture } from "./live_mode"
+import { fitLiveCaption, registerLiveCaption, type LiveCaption } from "./live_caption"
 import { killTree } from "./src/helper_control"
 import { cancelDictationTurn, stopVoiceHelper } from "./src/voice_control"
 import { liveCloudWarning, liveDestinationDetail, liveDestinationLabel, type LiveDestination } from "./src/live_destination"
@@ -757,7 +758,7 @@ function stopLiveSpeech() {
   killTree(child)
 }
 
-function liveCapture(deliver: (event: any) => void): LiveCapture {
+function liveCapture(deliver: (event: any) => void, showCaptions: boolean): LiveCapture {
   let child: ChildProcess | null = null
   let ready = false
   let stopRequested = false
@@ -811,6 +812,7 @@ function liveCapture(deliver: (event: any) => void): LiveCapture {
   }
   const args = ["listen", "--threshold", String(settings.threshold ?? -35),
     "--gain", String(settings.gain ?? 0), "--silence", String(settings.liveSilence ?? 0.8)]
+  if (showCaptions) args.push("--partials")
   const mic = settings.mic || lastMicrophone
   if (mic) args.push("--mic", mic)
   const capture = helperPayload(args, null, process => {
@@ -839,12 +841,19 @@ function liveCapture(deliver: (event: any) => void): LiveCapture {
 
 function configureLiveMode(context: any) {
   let attached = true
+  const captions = registerLiveCaption(context.ui, (read, unmount) => {
+    onCleanup(unmount)
+    return <LiveCaptionRow read={read} />
+  })
   const adapter = createOpenCodeLiveAdapter(context, {
     allowPrivateNetwork: process.env.TUI_VOICE_LIVE_ALLOW_PRIVATE === "1",
   })
-  liveMode = new LiveConversationMode(adapter, {
+  const ownedMode: LiveConversationMode = new LiveConversationMode(adapter, {
     warm: () => prewarmWorkers("tts"),
-    listen: liveCapture,
+    listen: deliver => {
+      const sessionID = ownedMode.sessionID
+      return liveCapture(deliver, Boolean(sessionID && captions.available(sessionID)))
+    },
     speak: async text => {
       const state: {child?: ChildProcess; control?: string} = {}
       try {
@@ -869,7 +878,11 @@ function configureLiveMode(context: any) {
       // A new Live run owns the microphone turn; a deferred ordinary resume
       // from an earlier run must not fire into it.
       if (value) deferredReadAloudResume.liveStarted()
+      else captions.clear()
       setLiveEnabled(value)
+    },
+    view: (sessionID, text, status) => {
+      if (attached && ownedMode.active) captions.view(sessionID, text, status)
     },
     state: value => { if (attached) setPhase(value) },
     onIdle: () => {
@@ -908,6 +921,8 @@ function configureLiveMode(context: any) {
     },
     restoreDraft: (sessionID, text) => {
       if (!attached || !text.trim()) return
+      // A filtered final can reach this hook before its updated view does.
+      captions.clear()
       const receipt: DraftReceipt = {sessionID, text, origin: "live-recovery"}
       queueDraft(context, receipt)
       lastDictation = receipt
@@ -927,13 +942,33 @@ function configureLiveMode(context: any) {
       }
     },
   })
-  liveMode.setMuted(liveMuted())
-  const ownedMode = liveMode
+  liveMode = ownedMode
+  ownedMode.setMuted(liveMuted())
   return () => {
     attached = false
+    captions.dispose()
     setLiveEnabled(false)
     void ownedMode.stop(true)
   }
+}
+
+function LiveCaptionRow(props: {read: () => LiveCaption | null}) {
+  const context = usePlugin()
+  const [width, setWidth] = createSignal(0)
+  let row: {width: number} | undefined
+  return (
+    <Show when={props.read()}>
+      {caption => (
+        <box width="100%" minWidth={0} height={1} flexShrink={0}
+          ref={node => { row = node; setWidth(node.width) }}
+          onSizeChange={() => setWidth(row?.width ?? 0)}>
+          <text fg={context.theme.text.muted} selectable={false} wrapMode="none">
+            {fitLiveCaption(caption(), width())}
+          </text>
+        </box>
+      )}
+    </Show>
+  )
 }
 
 async function toggleLive(context: any) {
@@ -2040,6 +2075,7 @@ export default Plugin.define({
       const dictateBinds = tuiCommandBindPair(voiceKeybinds(), "dictate")
       const readLastBinds = tuiCommandBindPair(voiceKeybinds(), "read-last")
       const readAloudBinds = tuiCommandBindPair(voiceKeybinds(), "read-aloud")
+      const liveBinds = tuiCommandBindPair(voiceKeybinds(), "live")
       return {
         mode: "global",
         commands: [
@@ -2047,7 +2083,7 @@ export default Plugin.define({
             id: "tui.voice.live",
             title: "Voice: Toggle Live conversation",
             group: "Voice",
-            bind: "ctrl+alt+l",
+            bind: liveBinds[0] ?? false,
             palette: true,
             slash: {name: "voice-live"},
             // Return void so the host keymap never keeps this command pending

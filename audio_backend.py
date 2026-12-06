@@ -630,13 +630,17 @@ def _wav_seconds(value):
         chunk = data[position : position + 4]
         size = int.from_bytes(data[position + 4 : position + 8], "little")
         body = position + 8
-        if chunk == b"fmt " and body + 16 <= len(data):
+        if size > len(data) - body:
+            return None  # a truncated or forged header is not elapsed audio
+        if chunk == b"fmt " and size >= 16:
             channels = int.from_bytes(data[body + 2 : body + 4], "little")
             rate = int.from_bytes(data[body + 4 : body + 8], "little")
             bits = int.from_bytes(data[body + 14 : body + 16], "little")
         elif chunk == b"data":
-            if rate and channels and bits:
-                return size / (rate * channels * (bits / 8))
+            if size and rate and channels and bits in (8, 16, 24, 32):
+                frame = channels * (bits // 8)
+                if size % frame == 0:
+                    return (size // frame) / rate
             return None
         position = body + size + (size & 1)
     return None
@@ -698,9 +702,6 @@ def play_native(path, stopped, environ=None):
     except ImportError as error:  # pragma: no cover - only on non-Windows builds
         raise AudioBackendError(f"winsound is unavailable: {error}") from error
     return _play_native(str(path), winsound.SND_FILENAME, stopped)
-
-
-
 
 
 def playback_command(path, environ=None, windows_path=None):

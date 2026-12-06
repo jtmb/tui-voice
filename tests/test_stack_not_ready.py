@@ -40,8 +40,10 @@ class Reexec(unittest.TestCase):
 
     def test_the_switch_happens_once(self):
         if helper.host_platform.is_windows():
+            # 2026-12-04: the stack helper is started with Popen so it can be
+            # bound to this launcher (it must not outlive it), then waited for.
             target = patch.object(
-                helper.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+                helper.subprocess, "Popen", return_value=SimpleNamespace(wait=lambda: 0)
             )
             with (
                 patch.object(
@@ -81,7 +83,7 @@ class Reexec(unittest.TestCase):
         failure = patch.object(helper.os, "execv", side_effect=OSError("nope"))
         if helper.host_platform.is_windows():
             failure = patch.object(
-                helper.subprocess, "run", side_effect=OSError("nope")
+                helper.subprocess, "Popen", side_effect=OSError("nope")
             )
         with (
             patch.object(helper.voice_config, "python", return_value=str(self.python)),

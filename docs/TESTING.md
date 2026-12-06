@@ -11,6 +11,19 @@ that Kokoro runs on the owner's GPU. For that, use the actual inference/profile
 check in [AMD_GPU.md](AMD_GPU.md), then the helper and fresh-TUI gates below.
 Reuse these checks; do not build recursive test infrastructure for this plugin.
 
+The Live speech-model tests in `tests/test_live_conversation.py` need NumPy, and
+one of them needs onnxruntime and the stack's Silero model. A plain
+standard-library Python skips those tests and names the reason; it never fails
+them. Run them all under the speech-stack interpreter:
+
+```powershell
+$stack = python voice_config.py --python
+& $stack -m unittest discover -s tests -p "test_live_conversation.py"
+```
+
+`python -E -S -m unittest discover -s tests -p "test_live_conversation.py"`
+proves the standard-library path (no site-packages): 35 run, 5 skipped.
+
 ## Per-OS matrix
 
 | Check | Windows x64 | WSL2 | Linux |
@@ -27,6 +40,110 @@ Reuse these checks; do not build recursive test infrastructure for this plugin.
 
 Both Node commands above enumerate the same files: every `tests/*.test.ts` and
 `tests/*.test.mjs` file.
+
+The component's recorded check is `npm run check` (from this directory). It
+runs these same Node and Python suites, prints the tested Desktop bundle's
+SHA-256 and both exit codes, and removes its temporary test state. Build a
+candidate first and point `TUI_VOICE_BUILD_DIR` at it; with no override it
+checks `dist/gui-experimental.cjs`. The check does not rebuild or install the
+bundle, start an app, open audio devices, or make a model call. Run it through
+the [generated-output guard](STORAGE.md) on this checkout.
+
+## Desktop Live conversation
+
+Focused checks, then the full suites against a candidate build:
+
+```powershell
+node --test tests/live_desktop.test.ts tests/live_controller.test.ts
+$env:VOICE_DESKTOP_SOURCE_PROBE="1"; node --test tests/desktop_speech.test.mjs   # main-process Live capture
+# Candidate bundle (never overwrite dist/ before isolated acceptance):
+$env:VOICE_BUILD="desktop-live-20261204"; $env:TUI_VOICE_BUILD_DIR="<scratch>\build"; npx --offline vite build
+$env:TUI_VOICE_GUI_BUNDLE="<scratch>\build\gui-experimental.cjs"   # gui_harness / renderer_sandbox read this one
+```
+
+`tests/live_desktop.test.ts` drives the Desktop binding and window controller
+with a fake Desktop context and a fake main Ipc: Off by default, cloud notice,
+turn sent to the open chat, spoken summary, barge-in, OFF drain to the draft,
+chat switch (including the same ID on another server), model/variant change,
+remote server classified cloud, unconfirmed stop, hung interrupt, lost speech
+event, busy chat, helper failure. `tests/gui_harness.test.mjs` drives the
+candidate renderer bundle with a fake host. Check that the existing Voice
+footer shows the newest whole words only in the original chat, leaves the
+draft alone, and clears admitted text. The fake host does not establish that
+packaged Desktop paints a native queued row. `tests/live_controller.test.ts`
+and `tests/live_mode.test.ts` cover preview clearing and helper-ended recovery;
+`tests/test_asr_worker_serve.py` checks that a departed client cannot end the
+recognition worker. The pinned-chat
+tests exercise same-ID cross-server switching, Home and drafts, Return/Off,
+closing the original tab, model loss during a delayed preflight, and no text
+or sends in the other chat. `tests/desktop_speech.test.mjs` checks the
+loaded-main startup marker without starting an audio device. In
+`tests/live_caption.test.ts` the TUI attaches to the documented
+`session.composer.top` slot, hides outside its chat, fits narrow terminals,
+keeps queued words visible until accepted and clears before draft recovery.
+The tests use a fake TUI host; the packaged host's slot placement is checked
+separately in the source for its released version.
+
+For native queue admission, check distinct message IDs for normally finalized
+turns, no submission of partials, no wake on busy or unknown status, and a wake
+only for a confirmed idle submission. Exercise Stop and the exact idle
+boundary without re-submitting already accepted text. Check that an
+acknowledgement clears the preview but only matching delivery owns speech,
+and a newer delivery retires the old reply. For Off, test ID-only withdrawal
+on the original connection, recovery of known unsent or confirmed withdrawn
+words once, and a check-chat notice for unknown results without automatic
+mutating retry. Repeat with a typed reply already running and with the
+original tab in the background. Test the unchanged TUI hold and caption
+separately from Desktop queue admission.
+
+The Desktop fast-preview source checks are in
+`tests/test_live_conversation.py`: check earlier partials from committed
+chunks, reuse of the results in the final, and skipped short cuts under load
+with one bounded worker. With the original phrase chunking, the tests check
+that enabling partial events alone leaves the recognizer input and final text
+unchanged. These source checks do not measure speech-to-preview latency.
+For that, use separately authorized isolated Desktop with fixed synthetic
+input, a local model and silent playback. Observe the real Voice footer and
+native queued row while an older reply is running, then check that each
+queued item adds exactly one chat message. This still does not establish
+physical-microphone or audible-playback quality.
+
+`tests/desktop_speech.test.mjs`
+"real processes" runs a harmless Node helper with a grandchild through main's
+real teardown: `taskkill /T` on Windows, a process-group signal on POSIX. It
+fails if `/T` is removed (Windows) or the group signal is disabled (Linux).
+Test cleanup never signals a bare PID, since a reused PID could name an
+unrelated process. `tests/fixtures/stop_exact.py` pins the process (a Windows
+handle, or a Linux pidfd), proves that one of its arguments is **exactly** the
+run's marker (the unique temp folder name, passed as its own argument; a
+substring never counts), and only then ends it. Without that proof it ends
+nothing and reports "unverified", which fails the test. Fixture paths are
+native (`fileURLToPath`), so a checkout path with spaces works. Python is probed
+once, as INSTALL.md describes: `TUI_VOICE_PYTHON`, then `python` or `py -3` on
+Windows, `python3` or `python` elsewhere. Without Python 3, cleanup refuses. In the same
+way, `tests/test_capture_job.py` holds every stand-in through
+`Held(pid, token)` with the same whole-argument rule, and a failed check fails
+the test instead of reading as "ended".
+Run the POSIX leg from this directory on Linux or inside WSL:
+`VOICE_DESKTOP_SOURCE_PROBE=1 node --test --test-name-pattern='real processes' tests/desktop_speech.test.mjs`
+(and once more with `TUI_VOICE_BUILD_DIR` set to the candidate build instead of
+the probe variable). Measured 2026-12-04: Node **460 / 459 pass / 0 fail / 1
+skipped**, Python **323 run / 10 skipped**, exit 0; the POSIX leg passes on
+WSL Ubuntu (Linux 6.18, Node 22.23). Write logs with `Out-File -Encoding utf8`.
+
+For speech recovery, `tests/test_worker_state.py` runs fresh helpers with private
+state and a fake launcher: one competing process, the 30-second delay after a
+failure, a failed thread launch, and refusal of insecure storage on Windows and
+POSIX. `tests/test_model_loading.py` checks that a failed save leaves the last
+idle setting intact and returns a failed command; it also pauses a worker
+startup and verifies a newly saved limit gets applied once it answers.
+The speech relay and window
+tests cover a single 105-second chunk, a stuck player, and rejected durations
+without waiting 105 seconds. They also check that Desktop sends the original
+sentence boundaries in a batch and that the helper begins preparing the next
+sentence before the first finishes. The source and bundle window tests refuse
+to open the microphone if main can listen but does not report protocol 2.
+These checks do not measure playback timing.
 
 ## Current local status (2026-11-28)
 

@@ -24,7 +24,8 @@ const PANEL_MARKERS = {
   Voices: "Browse voices",
   Dictation: "Each turn is transcribed locally and inserted at the caret.",
   "Read-aloud": "Speak each completed reply once with the selected local voice.",
-  Live: "This window loads no Live code",
+  // Desktop Live (2026-12-04): the tab now holds the real Live settings.
+  Live: "OpenCode accepts the finished message",
   Keybinds: "Voice setting:",
 }
 
@@ -892,3 +893,830 @@ test("negative W5: a reserved collision is blocked before IPC and names the host
 })
 
 export { EVIDENCE }
+
+// ---- Desktop Live in the shipped bundle (2026-12-04 review: behaviour, not source text) ----
+function liveServer({ id = "sidecar", local = true, title = "Fixture chat" } = {}) {
+  const listeners = new Map()
+  const prompts = []
+  const interrupts = []
+  const cancels = []
+  const pending = new Map()
+  const history = []
+  let running = false
+  const sessionInfo = sessionID => ({ id: sessionID, title, location: { directory: "/repo" }, model: { id: "chat", providerID: "fixture" } })
+  const fire = (type, data, extra = {}) => { for (const h of [...(listeners.get(type) ?? [])]) h({ type, data, ...extra }) }
+  function deliver(id, seq = 0) {
+    const item = pending.get(id)
+    if (!item) return
+    pending.delete(id)
+    history.push(item)
+    fire("session.inbox.delivered", { sessionID: item.sessionID, inboxID: id }, { durable: { seq } })
+  }
+  const server = {
+    id, local, connected: true, compatible: true,
+    client: {
+      session: {
+        get: async ({ sessionID }) => sessionInfo(sessionID),
+        switchModel: async () => {},
+        prompt: async input => {
+          prompts.push(input)
+          const { sessionID, text } = input
+          const id = input.id ?? `user-${prompts.length}`
+          pending.set(id, { id, sessionID, text })
+          // Admission during an older reply leaves the item pending until the
+          // test drives delivery separately at the reply boundary.
+          if (input.id && !running && input.resume !== false) queueMicrotask(() => {
+            fire("session.execution.started", {sessionID}, {durable: {seq: 0}})
+            deliver(id, 1)
+          })
+          return { id, sessionID }
+        },
+        interrupt: async input => { interrupts.push(input); return { interrupted: running } },
+        inbox: {
+          list: async ({ sessionID }) => [...pending.values()].filter(item => item.sessionID === sessionID),
+          cancel: async input => {
+            cancels.push(input)
+            const { sessionID, inboxID } = input
+            if (pending.get(inboxID)?.sessionID !== sessionID) throw new Error("not pending")
+            pending.delete(inboxID)
+            fire("session.inbox.cancelled", { sessionID, inboxID })
+            return { id: inboxID, sessionID }
+          },
+        },
+      },
+      provider: { get: async () => ({ data: { id: "fixture", settings: { baseURL: "http://127.0.0.1:9/v1" } } }) },
+      model: { list: async () => ({ data: [{ id: "chat", providerID: "fixture", enabled: true }] }) },
+    },
+    data: {
+      session: { get: sessionInfo, status: () => running ? "running" : "idle", message: { list: () => history } },
+      on(type, handler) {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type).add(handler)
+        return () => listeners.get(type).delete(handler)
+      },
+    },
+  }
+  return {
+    server, prompts, interrupts, cancels, pending, history,
+    running: value => { running = value },
+    deliver,
+    emit: fire,
+  }
+}
+
+function liveHarness(options = {}) {
+  const starts = []
+  const h = createHarness({
+    readAloud: { found: true, readAloud: true, updatedAt: 5, origin: "desktop-tab", surface: "desktop" },
+    dictation: input => {
+      if (input.action === "start") starts.push(input)
+      return { ok: true, phase: input.action === "start" ? "starting" : input.action === "stop" ? "transcribing" : "idle" }
+    },
+    ...options,
+  })
+  let draft = ""
+  const composer = {
+    text: () => draft, insert: text => { draft += text }, setText: text => { draft = text }, focus() {},
+    model: () => ({ providerID: "fixture", modelID: "chat" }),
+  }
+  h.ctx.screen.current = () => h.ctx.sessions.current() ? { composer } : undefined
+  const emitVoice = (name, payload) => { for (const listener of h.events.voice[name] ?? []) listener(payload) }
+  return { h, starts, composer, draft: () => draft, emitVoice }
+}
+
+for (const [caseName, main] of [
+  ["before Live", {outdatedMain: true}],
+  ["with the old Live playback protocol", {oldLiveSpeech: true}],
+]) test(`Desktop Live (bundle): a main loaded ${caseName} is refused before capture`, async () => {
+  // Owner report 2026-12-05: new window code, old main code (no Live): main ran
+  // plain dictation, the pill said "Live · listening" and nothing was ever sent.
+  const actions = []
+  const { h } = liveHarness({
+    ...main,
+    dictation: input => { actions.push(input); return { ok: true, phase: "starting" } },
+  })
+  const s = liveServer()
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle()
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    assert.deepEqual(actions, [], "no microphone turn was ever requested")
+    assert.notEqual(h.pill.label, "Live · listening")
+    assert.equal(h.pill.rows.find(row => row.id === "live").label, "Start Live conversation")
+    assert.ok(h.toasts.some(toast => /different versions/.test(toast.description ?? "") && /Quit and reopen OpenCode/.test(toast.description ?? "")),
+      "the toast names the version mismatch and the restart")
+    assert.equal(s.prompts.length, 0, "nothing is sent")
+  } finally {
+    h.dispose()
+  }
+})
+
+test("Desktop Live (bundle): starts Off, the pill turns it on in the open chat, a turn is sent and the pill follows", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const s = liveServer()
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle()
+    assert.equal(starts.length, 0, "Live never starts by itself")
+    assert.equal(h.pill.rows.find(row => row.id === "live").label, "Start Live conversation")
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    assert.equal(starts.length, 1)
+    assert.equal(starts[0].conversation, true)
+    assert.equal(starts[0].sessionID, "ses-a")
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening", detail: "Fixture mic" })
+    await h.settle()
+    assert.equal(h.pill.label, "Live · listening")
+    assert.ok(h.pill.rows.some(row => row.id === "live-mute"))
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "What changed?" })
+    await h.settle()
+    assert.deepEqual(s.prompts.map(p => p.text), ["What changed?"])
+    // Read Last is refused while Live owns the speaker.
+    await h.commands["read-last"].run()
+    assert.ok(h.toasts.some(t => /Turn Live off to read the last reply/.test(t.description ?? "")))
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): ordinary read-aloud never speaks a Live reply; Live speaks its summary; after OFF read-aloud resumes", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const s = liveServer()
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle(60)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Show me" })
+    await h.settle()
+    s.running(true)
+    s.emit("session.step.started", { sessionID: "ses-a", assistantMessageID: "live-reply" }, { id: "e2", durable: { seq: 2 } })
+    const text = "Here it is.\n```js\nsecretCode()\n```\nDone."
+    s.emit("session.text.delta", { sessionID: "ses-a", assistantMessageID: "live-reply", ordinal: 0, delta: text }, { id: "e3", durable: { seq: 3 } })
+    s.emit("session.text.ended", { sessionID: "ses-a", assistantMessageID: "live-reply", ordinal: 0, text }, { id: "e4", durable: { seq: 4 } })
+    await h.settle()
+    const speaks = () => h.calls.filter(c => c.client === "voice" && c.method === "speak").map(c => c.input)
+    assert.deepEqual(speaks().map(input => input.text), ["Here it is."], "Live speaks phrase by phrase; read-aloud did not speak the whole reply")
+    assert.ok(!speaks().some(input => /secretCode/.test(input.text)))
+    // Finish Live's phrases as main would, then turn Live off. What was waiting
+    // meanwhile goes in the next call together (one helper process per call).
+    for (let i = 0; i < 3; i++) {
+      for (const input of speaks()) emitVoice("speech", { requestID: input.requestID, sessionID: "ses-a", phase: "ready" })
+      await h.settle()
+    }
+    assert.deepEqual(speaks().map(input => input.text), ["Here it is.", "Code skipped. Done."])
+    s.running(false)
+    s.emit("session.execution.succeeded", { sessionID: "ses-a" }, { id: "e5", durable: { seq: 5 } })
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const stop = h.calls.find(c => c.client === "voice" && c.method === "dictation" && c.input.action === "stop")
+    assert.ok(stop, "OFF asks main for a graceful stop")
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(h.pill.label, "Voice")
+    // A late text.ended for Live's reply is still not read aloud after OFF.
+    s.emit("session.text.ended", { sessionID: "ses-a", assistantMessageID: "live-reply", ordinal: 0, text }, { id: "e6", durable: { seq: 6 } })
+    await h.settle()
+    assert.equal(speaks().length, 2)
+    // An ordinary reply is read aloud again once Live is off.
+    s.emit("session.text.ended", { sessionID: "ses-a", assistantMessageID: "typed-reply", ordinal: 0, text: "Ordinary reply." }, { id: "e7" })
+    await h.settle()
+    assert.equal(speaks().at(-1).text, "Ordinary reply.")
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): OFF puts the last recognized words into the open chat's draft and never sends them", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle()
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    await h.settle()
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "keep these words" })
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(draft(), "keep these words")
+    assert.equal(s.prompts.length, 0)
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): switching to the same session ID on another server stops Live; words wait for the original chat", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const a = liveServer({ id: "sidecar" })
+  const b = liveServer({ id: "http://remote:4096", local: false })
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: a.server })
+    await h.settle()
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    await h.settle()
+    h.setCurrentSession({ id: "ses-a", key: "http://remote:4096\nses-a", visit: {}, server: b.server })
+    await h.settle()
+    assert.ok(h.calls.some(c => c.client === "voice" && c.method === "dictation" && c.input.action === "stop"), "the chat change stopped Live")
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "for chat A only" })
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(draft(), "", "never written into the other server's chat")
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: a.server })
+    await h.settle()
+    assert.equal(draft(), "for chat A only")
+    assert.equal(a.prompts.length + b.prompts.length, 0)
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): closing the window while Live is on releases the microphone", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const s = liveServer()
+  h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+  await h.settle()
+  h.pill.rows.find(row => row.id === "live").run()
+  await h.settle()
+  emitVoice("dictation", { turnID: starts[0].turnID, sessionID: "ses-a", phase: "listening" })
+  await h.settle()
+  h.dispose()
+  await new Promise(done => setTimeout(done, 25))
+  assert.ok(h.calls.some(c => c.client === "voice" && c.method === "dictation" && c.input.turnID === starts[0].turnID &&
+    (c.input.action === "stop" || c.input.action === "abandon")), "teardown stops the Live capture")
+})
+
+test("Desktop Live (bundle): after a refused restart, a late text.ended for an earlier Live reply is still not read aloud", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const s = liveServer()
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle(60)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Go" })
+    await h.settle()
+    s.running(true)
+    s.emit("session.step.started", { sessionID: "ses-a", assistantMessageID: "old-live" }, { id: "x2", durable: { seq: 2 } })
+    s.emit("session.text.delta", { sessionID: "ses-a", assistantMessageID: "old-live", ordinal: 0, delta: "Earlier answer. " }, { id: "x3", durable: { seq: 3 } })
+    await h.settle()
+    const speaks = () => h.calls.filter(c => c.client === "voice" && c.method === "speak").map(c => c.input)
+    for (const input of speaks()) emitVoice("speech", { requestID: input.requestID, sessionID: "ses-a", phase: "ready" })
+    // OFF, then a restart refused because the chat is still busy.
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    assert.equal(h.pill.label, "Voice", "the restart was refused")
+    assert.ok(h.toasts.some(t => /Wait for the current OpenCode response/.test(t.description ?? "")))
+    const before = speaks().length
+    s.emit("session.text.ended", { sessionID: "ses-a", assistantMessageID: "old-live", ordinal: 0, text: "Earlier answer. And more." }, { id: "x9", durable: { seq: 9 } })
+    await h.settle()
+    assert.equal(speaks().length, before, "read-aloud still recognises the earlier Live reply")
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): a reply with a Live reply's ID in another server's chat is still read aloud", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const a = liveServer({ id: "sidecar" })
+  const b = liveServer({ id: "http://remote:4096", local: false })
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: a.server })
+    await h.settle(60)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Go" })
+    await h.settle()
+    a.running(true)
+    a.emit("session.step.started", { sessionID: "ses-a", assistantMessageID: "msg-1" }, { id: "y2", durable: { seq: 2 } })
+    await h.settle()
+    a.running(false)
+    a.emit("session.execution.succeeded", { sessionID: "ses-a" }, { id: "y3", durable: { seq: 3 } })
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(h.pill.label, "Voice")
+    // Another server's chat, same message ID, ordinary reply with read-aloud on.
+    h.setCurrentSession({ id: "ses-b", key: "http://remote:4096\nses-b", visit: {}, server: b.server })
+    await h.settle()
+    b.emit("session.text.ended", { sessionID: "ses-b", assistantMessageID: "msg-1", ordinal: 0, text: "Ordinary reply elsewhere." }, { id: "z1" })
+    await h.settle()
+    const spoken = h.calls.filter(c => c.client === "voice" && c.method === "speak").map(c => c.input.text)
+    assert.equal(spoken.at(-1), "Ordinary reply elsewhere.")
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): a reply in another chat that completes while Live is finishing is read once Live releases the speaker", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const a = liveServer({ id: "sidecar" })
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: a.server })
+    await h.settle(60)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    const turnID = starts[0].turnID
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+    await h.settle()
+    // Switch to ordinary chat B (same server): Live stops, but A's mic has not reported `ready` yet.
+    h.setCurrentSession({ id: "ses-b", key: "sidecar\nses-b", visit: {}, server: a.server })
+    await h.settle()
+    assert.ok(h.calls.some(c => c.client === "voice" && c.method === "dictation" && c.input.action === "stop"))
+    a.emit("session.text.ended", { sessionID: "ses-b", assistantMessageID: "b-reply", ordinal: 0, text: "Chat B finished." }, { id: "b1" })
+    await h.settle()
+    const spoken = () => h.calls.filter(c => c.client === "voice" && c.method === "speak").map(c => c.input.text)
+    assert.ok(!spoken().includes("Chat B finished."), "held while Live still owns the speaker")
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(spoken().at(-1), "Chat B finished.", "played once Live released the speaker")
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): a reply that completes while a start is being refused plays once Live is fully off", async () => {
+  const { h, emitVoice } = liveHarness()
+  const s = liveServer()
+  // Hold the model check open; it will then refuse (no enabled model).
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  s.server.client.model.list = async () => { await gate; return { data: [] } }
+  try {
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle(60)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle()
+    s.emit("session.text.ended", { sessionID: "ses-a", assistantMessageID: "typed", ordinal: 0, text: "Typed reply." }, { id: "t1" })
+    await h.settle()
+    const spoken = () => h.calls.filter(c => c.client === "voice" && c.method === "speak").map(c => c.input.text)
+    assert.ok(!spoken().includes("Typed reply."), "held while Live is still starting")
+    release()
+    await h.settle(60)
+    // Live is off again (the pill itself now says "Reading aloud": the reply plays).
+    assert.equal(h.pill.rows.find(row => row.id === "live").label, "Start Live conversation", "the start was refused")
+    assert.deepEqual(spoken().filter(text => text === "Typed reply."), ["Typed reply."], "played exactly once")
+  } finally { h.dispose() }
+})
+
+// ---- Live preview in the originating chat's composer lane -------------------
+function liveSession(s, id = "ses-a") {
+  const key = `${s.server.id}\n${id}`
+  return { id, key, tab: key, visit: {}, pending: false, server: s.server }
+}
+
+async function startLive(h, starts, emitVoice, s) {
+  h.setCurrentSession(liveSession(s))
+  await h.settle()
+  h.pill.rows.find(row => row.id === "live").run()
+  await h.settle()
+  const turnID = starts[0].turnID
+  emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "listening" })
+  await h.settle()
+  return turnID
+}
+
+function liveStrip(h) {
+  const container = h.document.createElement("div")
+  h.body.append(container)
+  const unmount = h.mountSlot("window.bottom", container)
+  const strip = () => container.querySelector('[data-tui-voice="live-words"]')
+  const background = () => container.querySelector('[data-tui-voice="live-background"]')
+  return { strip, label: () => h.pill.label, background, container, unmount }
+}
+
+test("Desktop Live words on screen (bundle): the composer label updates as words arrive and clears on admission", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    assert.equal(view.label(), "Live · listening")
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "hello wor" })
+    assert.equal(view.label(), "hello wor")
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "hello world, how" })
+    assert.equal(view.label(), "hello world, how")
+    assert.deepEqual(s.prompts, [], "the preview never submits")
+    assert.equal(view.strip(), null, "no preview is mounted in the full-window strip")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Hello world, how are you?" })
+    await h.settle()
+    assert.deepEqual(s.prompts.map(p => p.text), ["Hello world, how are you?"])
+    assert.doesNotMatch(view.label(), /hello|sending/i, "the words leave the label once accepted")
+    assert.equal(draft(), "", "and the message box was never written")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live words on screen (bundle): two turns enter the native queue before the old reply ends", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    s.running(true)
+    s.emit("session.execution.started", { sessionID: "ses-a" }, { durable: { seq: 1 } })
+    s.emit("session.step.started", { sessionID: "ses-a", assistantMessageID: "old-reply" }, { durable: { seq: 2 } })
+    const prompt = s.server.client.session.prompt
+    let ack
+    let delay = new Promise(resolve => { ack = resolve })
+    s.server.client.session.prompt = async input => {
+      const result = await prompt(input)
+      await delay
+      return result
+    }
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "did the tests" })
+    assert.equal(view.label(), "did the tests")
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "did the tests pass" })
+    assert.equal(view.label(), "did the tests pass")
+    assert.deepEqual(s.prompts, [], "neither partial submits")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Did the tests pass?" })
+    await h.settle()
+    assert.deepEqual(s.prompts.map(p => p.text), ["Did the tests pass?"], "prompt was called while the older reply was still running")
+    assert.match(view.label(), /^Sending…/, "the preview shows handoff while acknowledgement is still outstanding")
+    const firstID = s.prompts[0].id
+    assert.ok(firstID)
+    assert.equal(s.pending.get(firstID)?.text, "Did the tests pass?")
+    assert.deepEqual(s.history, [], "admission did not deliver the message")
+    ack()
+    await h.settle()
+    assert.doesNotMatch(view.label(), /tests|Sending/, "acknowledgement clears the preview while the native row is still pending")
+    assert.ok(s.pending.has(firstID))
+    delay = new Promise(resolve => { ack = resolve })
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 2 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 2, text: "and the lint" })
+    assert.equal(view.label(), "and the lint")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 2 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 2, text: "And the lint?" })
+    await h.settle()
+    assert.deepEqual(s.prompts.map(p => [p.delivery, p.resume, p.text]), [
+      ["queue", false, "Did the tests pass?"], ["queue", false, "And the lint?"],
+    ])
+    const secondID = s.prompts[1].id
+    assert.ok(secondID && secondID !== firstID)
+    assert.deepEqual([...s.pending.keys()], [firstID, secondID])
+    assert.deepEqual(s.history, [])
+    assert.match(view.label(), /^Sending…/)
+    s.emit("session.inbox.enqueued", { sessionID: "ses-a", inboxID: secondID, item: { type: "user" } }, { durable: { seq: 3 } })
+    assert.doesNotMatch(view.label(), /lint|Sending/, "the matching inbox event also clears the preview before the HTTP answer")
+    ack()
+    await h.settle()
+    s.emit("session.step.ended", { sessionID: "ses-a", assistantMessageID: "old-reply", finish: "stop" }, { durable: { seq: 4 } })
+    s.deliver(firstID, 5)
+    assert.deepEqual(s.history.map(item => item.id), [firstID])
+    assert.deepEqual([...s.pending.keys()], [secondID])
+    s.emit("session.step.started", { sessionID: "ses-a", assistantMessageID: "first-followup" }, { durable: { seq: 6 } })
+    s.emit("session.step.ended", { sessionID: "ses-a", assistantMessageID: "first-followup", finish: "stop" }, { durable: { seq: 7 } })
+    s.deliver(secondID, 8)
+    assert.deepEqual(s.history.map(item => item.id), [firstID, secondID])
+    assert.equal(s.pending.size, 0)
+    assert.deepEqual(s.interrupts, [])
+    assert.equal(view.strip(), null)
+    assert.equal(draft(), "")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live words on screen (bundle): preview does not edit or focus the message box", async () => {
+  const { h, starts, emitVoice, draft, composer } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  const writes = []
+  const insert = composer.insert, setText = composer.setText
+  composer.insert = text => { writes.push(["insert", text]); insert(text) }
+  composer.setText = text => { writes.push(["setText", text]); setText(text) }
+  composer.focus = () => { writes.push(["focus"]) }
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    composer.setText("Fix: ")
+    writes.length = 0
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "the build" })
+    await h.settle()
+    composer.insert("my own words")
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "the build please" })
+    await h.settle()
+    assert.equal(view.label(), "the build please")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "The build please" })
+    await h.settle()
+    assert.deepEqual(writes, [["insert", "my own words"]], "only the user's own write reached the box")
+    assert.equal(draft(), "Fix: my own words")
+    assert.deepEqual(s.prompts.map(p => p.text), ["The build please"])
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live words on screen (bundle): OFF withdraws only its pending message and returns the words to the draft", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    s.running(true)
+    s.pending.set("typed-id", { id: "typed-id", sessionID: "ses-a", text: "Keep these words" })
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "keep these" })
+    assert.equal(view.label(), "keep these")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Keep these words" })
+    await h.settle()
+    const id = s.prompts[0]?.id
+    assert.ok(id && id !== "typed-id" && s.pending.has(id))
+    assert.doesNotMatch(view.label(), /Keep these words|Sending/)
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle(60)
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle(60)
+    assert.equal(view.label(), "Voice")
+    assert.equal(draft(), "Keep these words")
+    assert.deepEqual(s.cancels, [{ sessionID: "ses-a", inboxID: id }])
+    assert.deepEqual([...s.pending.keys()], ["typed-id"], "an unrelated queue item with the same text stays pending")
+    assert.deepEqual(s.interrupts, [])
+    assert.equal(s.prompts.length, 1, "OFF did not submit another turn")
+  } finally { view.unmount(); h.dispose() }
+})
+
+for (const accepted of [true, false]) {
+  test(`Desktop Live (bundle): a lost receipt ${accepted ? "with a known queue row" : "with no proven result"} never resubmits`, async () => {
+    const { h, starts, emitVoice, draft } = liveHarness()
+    const s = liveServer()
+    const view = liveStrip(h)
+    try {
+      const turnID = await startLive(h, starts, emitVoice, s)
+      s.running(true)
+      const post = s.server.client.session.prompt
+      s.server.client.session.prompt = async input => {
+        const result = await post(input)
+        if (!accepted) s.pending.delete(result.id)
+        throw new Error("The acknowledgement was lost")
+      }
+      emitVoice("live", {turnID, event: "speech_start", turn_id: 1})
+      emitVoice("live", {turnID, event: "partial", turn_id: 1, text: "Some words"})
+      emitVoice("live", {turnID, event: "speech_end", turn_id: 1})
+      emitVoice("live", {turnID, event: "turn", turn_id: 1, text: "Some words to keep."})
+      await h.settle()
+      assert.equal(s.prompts.length, 1)
+      assert.equal(draft(), "")
+      assert.doesNotMatch(view.label(), /Some words|Sending/)
+      if (accepted) {
+        // An external interruption stops Live. It must remove only its pending
+        // turn and never bring back the unrelated reply or start another one.
+        s.pending.set("typed-id", {id: "typed-id", sessionID: "ses-a", text: "Some words to keep."})
+        s.emit("session.execution.interrupted", {sessionID: "ses-a", reason: "shutdown"}, {durable: {seq: 2}})
+      } else {
+        assert.ok(h.toasts.some(t => /Check the chat before repeating it/.test(t.description ?? "")))
+      }
+      await h.settle()
+      emitVoice("dictation", {turnID, sessionID: "ses-a", phase: "ready", text: ""})
+      await h.settle()
+      assert.equal(view.label(), "Voice")
+      assert.equal(draft(), accepted ? "Some words to keep." : "")
+      assert.deepEqual(s.cancels.map(item => item.inboxID), accepted ? [s.prompts[0].id] : [])
+      assert.deepEqual([...s.pending.keys()], accepted ? ["typed-id"] : [])
+      assert.deepEqual(s.interrupts, [])
+      assert.equal(s.prompts.length, 1)
+    } finally { view.unmount(); h.dispose() }
+  })
+}
+
+test("Desktop Live words on screen (bundle): a helper that ends after a visible preview leaves those words in the draft", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "half of what I sa" })
+    await h.settle()
+    assert.equal(view.label(), "half of what I sa")
+    h.pill.rows.find(row => row.id === "live").run()
+    await h.settle(60)
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" }) // ended with no final
+    await h.settle(60)
+    assert.equal(view.label(), "Voice")
+    assert.equal(draft(), "half of what I sa")
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "late preview" })
+    await h.settle()
+    assert.equal(view.label(), "Voice", "a late preview cannot bring the words back")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live words on screen (bundle): the preview belongs to its composer, and switching chats leaves the words for that chat", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "hello" })
+    await h.settle()
+    assert.equal(view.label(), "hello")
+    h.setCurrentSession({ id: "ses-b", key: "sidecar\nses-b", visit: {}, server: s.server })
+    assert.doesNotMatch(view.label(), /hello/, "hidden in another chat at once")
+    await h.settle()
+    assert.doesNotMatch(view.label(), /hello/, "and still hidden once Live stopped")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Hello there" })
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(draft(), "", "never written into the other chat")
+    h.setCurrentSession({ id: "ses-a", key: "sidecar\nses-a", visit: {}, server: s.server })
+    await h.settle()
+    assert.equal(draft(), "Hello there")
+    assert.equal(view.label(), "Voice")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live words on screen (bundle): a very long utterance shows its latest words", async () => {
+  const { h, starts, emitVoice } = liveHarness()
+  const s = liveServer()
+  const view = liveStrip(h)
+  try {
+    const turnID = await startLive(h, starts, emitVoice, s)
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "start " + "word ".repeat(200) + "the end" })
+    await h.settle()
+    assert.equal(view.label(), "… word the end", "the newest words are intact in the width budget")
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "Earlier " + "界".repeat(30) })
+    const first = view.label()
+    assert.match(first, /^… 界{8}$/, "unspaced text shows a short, readable tail")
+    emitVoice("live", {turnID, event: "partial", turn_id: 1, text: "界".repeat(600) + "河岸"})
+    assert.notEqual(view.label(), first)
+    assert.match(view.label(), /^… 界{6}河岸$/, "even a long unbroken sentence updates the preview")
+    emitVoice("live", {turnID, event: "partial", turn_id: 1, text: "界".repeat(600) + "👩🏽‍💻"})
+    assert.match(view.label(), /👩🏽‍💻$/u, "a visible character stays together")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live (bundle): another server's chat, a draft and Home show the pinned title and controls; speech still goes to the original", async () => {
+  const { h, starts, emitVoice, draft, composer } = liveHarness({ openSessionList: true })
+  const a = liveServer({ title: "Original planning chat" })
+  const b = liveServer({ id: "http://remote:4096", local: false, title: "Other chat" })
+  const other = liveSession(b)
+  const view = liveStrip(h)
+  composer.model = () => h.ctx.sessions.current()?.server === b.server
+    ? { providerID: "other", modelID: "different" }
+    : { providerID: "fixture", modelID: "chat" }
+  try {
+    h.setOpenSessions([liveSession(a), other])
+    const turnID = await startLive(h, starts, emitVoice, a)
+    assert.equal(view.background(), null, "the original chat uses its existing footer")
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "Original captured words" })
+    assert.equal(view.label(), "… captured words")
+
+    const assertBackground = () => {
+      assert.equal(view.background()?.querySelector('[role="status"]')?.textContent, "Live is on in Original planning chat")
+      assert.deepEqual([...view.background().querySelectorAll("button")].map(button => [button.textContent.trim(), button.dataset.variant]), [
+        ["Return to chat", "neutral"], ["Turn Live off", "ghost"],
+      ], "both controls use native buttons")
+      assert.equal(view.strip(), null)
+      assert.doesNotMatch(view.container.textContent, /Original captured words/)
+      assert.doesNotMatch(view.label(), /captured words/)
+    }
+
+    h.setCurrentSession(other) // same session ID, different server and selected model
+    await h.settle()
+    assertBackground()
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Original captured words" })
+    await h.settle()
+    assert.equal(h.ctx.sessions.current()?.server, b.server, "the same-ID remote chat is still visible")
+    assert.deepEqual(a.prompts.map(p => [p.sessionID, p.text]), [["ses-a", "Original captured words"]])
+    assert.deepEqual(b.prompts, [])
+
+    const { form, editor, operations } = newSessionEditor(h, "Typed draft")
+    h.setCurrentSession(undefined)
+    await h.settle()
+    assertBackground()
+    assert.equal(editor.textContent, "Typed draft")
+    assert.deepEqual(operations, [])
+    form.remove() // Home has no draft editor or mounted chat.
+    await h.settle()
+    assertBackground()
+    assert.equal(draft(), "")
+    assert.deepEqual(h.calls.filter(c => c.client === "voice" && c.method === "dictation").map(c => c.input.action), ["start"])
+
+    view.background().querySelector("button").click()
+    assert.deepEqual(h.tabs, [{ session: { server: "sidecar", id: "ses-a" }, focus: true }])
+    h.setCurrentSession(liveSession(a))
+    assert.equal(view.background(), null)
+    assert.equal(draft(), "", "the original composer was never written")
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live (bundle): turning Live off elsewhere holds its words until the original chat opens", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness({ openSessionList: true })
+  const a = liveServer({ title: "Original chat" })
+  const b = liveServer({ id: "http://remote:4096", local: false })
+  const other = liveSession(b)
+  const view = liveStrip(h)
+  try {
+    h.setOpenSessions([liveSession(a), other])
+    const turnID = await startLive(h, starts, emitVoice, a)
+    a.running(true)
+    emitVoice("live", { turnID, event: "speech_start", turn_id: 1 })
+    emitVoice("live", { turnID, event: "partial", turn_id: 1, text: "in the original" })
+    assert.equal(view.label(), "in the original")
+    emitVoice("live", { turnID, event: "speech_end", turn_id: 1 })
+    emitVoice("live", { turnID, event: "turn", turn_id: 1, text: "Keep this in the original" })
+    await h.settle()
+    const id = a.prompts[0]?.id
+    assert.ok(id && a.pending.has(id), "the original server has accepted the message")
+    assert.doesNotMatch(view.label(), /in the original|Sending/)
+
+    h.setCurrentSession(other)
+    const stop = [...view.background().querySelectorAll("button")].find(button => button.textContent.trim() === "Turn Live off")
+    stop.click()
+    await h.settle()
+    assert.ok(h.calls.some(c => c.client === "voice" && c.method === "dictation" && c.input.action === "stop" && c.input.turnID === turnID))
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(view.background(), null)
+    assert.doesNotMatch(view.label(), /original/)
+    assert.equal(draft(), "", "the other server's composer received no words")
+
+    h.setCurrentSession(liveSession(a))
+    assert.equal(draft(), "Keep this in the original")
+    assert.equal(view.label(), "Voice")
+    h.setCurrentSession(other)
+    h.setCurrentSession(liveSession(a))
+    assert.equal(draft(), "Keep this in the original", "restored exactly once")
+    assert.deepEqual(a.cancels, [{ sessionID: "ses-a", inboxID: id }])
+    assert.equal(a.pending.size, 0)
+    assert.deepEqual(a.interrupts, [])
+    assert.equal(a.prompts.length, 1)
+    assert.deepEqual(b.prompts, [])
+  } finally { view.unmount(); h.dispose() }
+})
+
+test("Desktop Live (bundle): closing the original tab stops Live even before the mounted route changes", async () => {
+  const { h, starts, emitVoice } = liveHarness({ openSessionList: true })
+  const a = liveServer()
+  try {
+    h.setOpenSessions([liveSession(a)])
+    const turnID = await startLive(h, starts, emitVoice, a)
+    h.setOpenSessions([])
+    await h.settle()
+    assert.equal(h.ctx.sessions.current()?.id, "ses-a", "the route has not changed")
+    assert.ok(h.calls.some(c => c.client === "voice" && c.method === "dictation" && c.input.action === "stop" && c.input.turnID === turnID))
+    emitVoice("dictation", { turnID, sessionID: "ses-a", phase: "ready", text: "" })
+    await h.settle()
+    assert.equal(h.pill.rows.find(row => row.id === "live").label, "Start Live conversation")
+  } finally { h.dispose() }
+})
+
+test("Desktop Live (bundle): a replacement connection with the same IDs does not get the original draft", async () => {
+  const { h, starts, emitVoice, draft } = liveHarness({ openSessionList: true })
+  const a = liveServer({title: "Original"})
+  const replacement = liveServer({title: "Replacement"})
+  const view = liveStrip(h)
+  try {
+    h.setOpenSessions([liveSession(a)])
+    const turnID = await startLive(h, starts, emitVoice, a)
+    emitVoice("live", {turnID, event: "speech_start", turn_id: 1})
+    emitVoice("live", {turnID, event: "partial", turn_id: 1, text: "Only the original may see this."})
+    assert.equal(view.label(), "… may see this.")
+    const current = h.ctx.sessions.current()
+    assert.equal(h.pillFor(current).label, view.label())
+    assert.doesNotMatch(h.pillFor({ ...current, server: replacement.server }).label, /see this/, "the pill's own route must match the connection even with the same IDs and visit")
+    assert.doesNotMatch(h.pillFor({ ...current, tab: "other-tab" }).label, /see this/, "the pill's own route must match the original tab")
+    // An old open-tab list can survive across one route update: the list and
+    // the visible same-ID replacement must not grant read or write ownership.
+    h.batch(() => {
+      h.setCurrentSession({ ...current, server: replacement.server })
+      assert.doesNotMatch(h.pillFor(current).label, /see this/, "the old pill cannot show words when the current route is a replacement")
+    })
+    assert.doesNotMatch(view.label(), /see this/)
+    h.setOpenSessions([liveSession(replacement)])
+    await h.settle()
+    emitVoice("dictation", {turnID, sessionID: "ses-a", phase: "ready", text: ""})
+    await h.settle()
+    assert.equal(draft(), "", "equal server and session IDs do not grant draft ownership")
+    assert.deepEqual(a.prompts, [])
+    assert.deepEqual(replacement.prompts, [])
+    h.setOpenSessions([liveSession(a)])
+    h.setCurrentSession(liveSession(a))
+    await h.settle()
+    assert.equal(draft(), "Only the original may see this.")
+  } finally { view.unmount(); h.dispose() }
+})

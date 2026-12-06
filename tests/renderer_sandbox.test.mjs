@@ -220,9 +220,14 @@ test("renderer setup runs with process/require/Buffer/__dirname undefined and re
   // No throw from setup; the pill and every command registered before the
   // keybind read resolved.
   assert.equal(t.pills.voice.show().label, "Voice")
-  assert.deepEqual(Object.keys(t.commands).sort(), ["dictate", "read-aloud", "read-last", "voices"])
+  assert.deepEqual(Object.keys(t.commands).sort(), ["dictate", "live", "read-aloud", "read-last", "voices"])
   // The default chord is active immediately, without waiting for main.
   assert.equal(t.getters.dictate().bind, "mod+shift+v")
+  // Desktop Live (2026-12-04): registered with Ctrl+Alt+L, and Off until the user starts it.
+  assert.equal(t.getters.live().bind, "ctrl+alt+l")
+  const liveRow = t.pills.voice.show().rows.find(row => row.id === "live")
+  assert.equal(liveRow?.label, "Start Live conversation")
+  assert.equal(t.pills.voice.show().rows.some(row => row.id === "live-mute"), false)
   await t.flush()
   // The main-process record then drives the reactive Command.bind value.
   assert.equal(t.getters.dictate().bind, "ctrl+shift+9")

@@ -5,6 +5,7 @@ import { connect } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Voice } from "./ipc"
+import { LIVE_SPEECH_PROTOCOL, playbackSeconds, validSpeechBatch } from "./speech_progress"
 import { KeybindSync } from "./keybind_sync"
 import {
   clearStoredBind,
@@ -13,8 +14,10 @@ import {
   updateKeybindStore,
 } from "./keybind_store"
 import { toWireKeybinds } from "./keybind_record"
-import { hostEnv, hostPid, hostPlatformName, hostUid } from "./runtime_safe"
+import { hostAlive, hostEnv, hostKillGroup, hostPid, hostPlatformName, hostUid } from "./runtime_safe"
 import type { VoiceActionId } from "./keybinds"
+
+declare const __VOICE_BUILD__: string
 
 type Kind = "say" | "clone"
 type Job = {
@@ -40,6 +43,40 @@ type DictationJob = {
   stopSocket?: ReturnType<typeof connect>
   control?: string
   capture?: Capture
+  /** Live conversation: the helper runs `listen` and its turns go out on `live`. */
+  conversation?: boolean
+}
+
+const LIVE_CAPTURE_EVENTS = new Set(["speech_start", "speech_end", "partial", "turn"])
+
+/** The helper's end-of-turn silence, clamped to the range it accepts. */
+export function liveSilence(value: unknown) {
+  const seconds = typeof value === "number" && Number.isFinite(value) ? value : 0.8
+  return Math.min(5, Math.max(0.2, seconds))
+}
+
+/** The helper arguments for one microphone turn: manual dictation or Live. */
+export function captureArgs(helper: string, input: {
+  threshold?: number; gain?: number; mic?: string; conversation?: boolean; silence?: number
+}) {
+  const args = [helper, input.conversation ? "listen" : "dictate",
+    "--threshold", String(input.threshold ?? -35), "--gain", String(input.gain ?? 6)]
+  // Only Desktop Live asks the helper to commit shorter chunks for previews.
+  if (input.conversation) args.push("--silence", String(liveSilence(input.silence)), "--fast-preview")
+  if (input.mic) args.push("--mic", input.mic)
+  return args
+}
+
+/** A validated `live` IPC payload for one helper line, or undefined to drop it. */
+export function liveCaptureEvent(turnID: string, value: any) {
+  if (!LIVE_CAPTURE_EVENTS.has(value?.event) || !Number.isSafeInteger(value?.turn_id) || value.turn_id < 1) return undefined
+  return {
+    turnID,
+    event: value.event as "speech_start" | "speech_end" | "partial" | "turn",
+    turn_id: value.turn_id as number,
+    ...(value.event === "turn" || value.event === "partial" ? {text: typeof value.text === "string" ? value.text : ""} : {}),
+    ...(typeof value.reason === "string" ? {reason: value.reason} : {}),
+  }
 }
 
 type Capture = {
@@ -50,7 +87,14 @@ type Capture = {
   reaper?: ReturnType<typeof setTimeout>
   killer?: ChildProcess
   cleanup: "open" | "terminating" | "forcing" | "failed"
+  /** The recorder (ffmpeg) the helper reported; it must be gone before release. */
+  recorderPid?: number
+  /** The turn this capture belongs to; `status` reports it until the recorder is gone. */
+  turnID: string
 }
+
+/** How long main waits, after the helper exits, for the recorder to be gone. */
+const RECORDER_EXIT_BUDGET = 3000
 
 const MAX_LOG = 4000
 const MAX_DICTATION_LINE = 1_000_000
@@ -280,14 +324,16 @@ export const main: Plugin.MainSetup = (ctx) => {
       // target the turn immediately, including from a waiting footer.
       const job: DictationJob = {
         turnID, sessionID, window: caller.window, stage: "starting",
-        registered: false, stopSent: false,
+        registered: false, stopSent: false, conversation: input.conversation === true,
       }
       dictation = job
       usedTurns.add(turnID)
       job.startTimer = setTimeout(() => failDictation(job,
         "The voice helper did not start. Voice was reset."), DICTATION_START_BUDGET)
       void launchDictation(job, input)
-      return {ok: true, phase: "starting"}
+      // Echo Live so the window can tell this main from one loaded before Live
+      // existed (that one ignores `conversation` and starts plain dictation).
+      return {ok: true, phase: "starting", ...(job.conversation ? {conversation: true} : {})}
     },
     speak: async (input, caller) => {
       // Guard before touching any shared state. A missing/empty requestID must
@@ -296,6 +342,9 @@ export const main: Plugin.MainSetup = (ctx) => {
       const requestID = asID(input?.requestID)
       const sessionID = asID(input?.sessionID) ?? ""
       if (!requestID) return { ok: false, error: "Read aloud failed: missing request id." }
+      const phrases = input.phrases
+      if (phrases !== undefined && !validSpeechBatch(phrases, input.text))
+        return { ok: false, error: "Local speech could not read the Live sentence batch." }
       const intent = { window: caller.window, requestID, sessionID }
       const previous = speechIntent
       speechIntent = intent
@@ -303,7 +352,9 @@ export const main: Plugin.MainSetup = (ctx) => {
         // Notify the previous window that its playback was superseded. This
         // used to run before the try and with unverified fields; a stale or
         // partial intent could throw straight out of the handler.
-        if (previous && previous.window !== intent.window && asID(previous.requestID)) {
+        // Same-window supersedes need it too: Live waits for each phrase's
+        // terminal event, so a Read Last or preview that replaces it must end it.
+        if (previous && previous.requestID !== intent.requestID && asID(previous.requestID)) {
           provider.emit("speech", {
             requestID: previous.requestID, sessionID: asID(previous.sessionID) ?? "", phase: "ready",
           }, previous.window)
@@ -316,7 +367,7 @@ export const main: Plugin.MainSetup = (ctx) => {
         const start = Math.max(0, Math.trunc(input.startChunk ?? 0))
         const child = spawn(
           python(),
-          [helper, "say", "--stdin", "--voice", input.voice || "heart", "--start-chunk", String(start)],
+          [helper, "say", phrases ? "--stdin-phrases" : "--stdin", "--voice", input.voice || "heart", "--start-chunk", String(start)],
           {
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,
@@ -337,7 +388,7 @@ export const main: Plugin.MainSetup = (ctx) => {
         // Reply text travels on stdin: long replies exceed the Windows command
         // line limit and never pass through a shell.
         child.stdin?.on("error", () => {})
-        child.stdin?.end(input.text)
+        child.stdin?.end(phrases ? JSON.stringify(phrases) : input.text)
         provider.emit("speech", { requestID, sessionID, phase: "starting" }, caller.window)
         return { ok: true }
       } catch (error) {
@@ -356,7 +407,14 @@ export const main: Plugin.MainSetup = (ctx) => {
       }
       return { ok: true }
     },
-    status: () => ({ listening: Boolean(dictation), speaking: Boolean(speech) }),
+    // `live: true` is the read-only capability the window checks before Live
+    // starts anything (a main loaded before Live existed omits it).
+    // `captureTurn` names the turn whose recorder still holds the microphone. It
+    // clears only when the recorder is really gone (releaseCapture), not when a
+    // stop or abandon is merely acknowledged.
+    status: () => ({ listening: Boolean(dictation), speaking: Boolean(speech), live: true,
+      liveSpeechProtocol: LIVE_SPEECH_PROTOCOL,
+      ...(capture ? { captureTurn: capture.turnID } : {}) }),
     clones: async () => {
       const result = spawnSync(
         python(),
@@ -508,6 +566,9 @@ export const main: Plugin.MainSetup = (ctx) => {
     },
   })
 
+  const build = typeof __VOICE_BUILD__ === "string" ? __VOICE_BUILD__ : "dev"
+  ctx.log.write("info", `tui-voice Desktop main ready: build=${build} liveSpeechProtocol=${LIVE_SPEECH_PROTOCOL}`)
+
   const canCapture = (job: DictationJob) => !disposed && dictation === job
 
   function clearDictationStart(job: DictationJob) {
@@ -546,13 +607,24 @@ export const main: Plugin.MainSetup = (ctx) => {
     if (!disposed) ctx.log.write("error", "tui-voice capture cleanup failed", {detail: DICTATION_CLEANUP_ERROR})
   }
 
+  /**
+   * POSIX: signal the helper's whole process group (it was spawned detached as
+   * the group leader), so its ffmpeg ends with it even under SIGKILL, which the
+   * helper cannot catch. Falls back to the child alone. Never used for the
+   * graceful SIGUSR1 stop, which only the helper may receive.
+   */
+  function signalCapture(owned: Capture, signal: "SIGTERM" | "SIGKILL") {
+    if (hostPlatformName() !== "win32" && owned.child.pid && hostKillGroup(owned.child.pid, signal)) return true
+    return owned.child.kill(signal)
+  }
+
   function forceCaptureExit(owned: Capture) {
     if (capture !== owned || owned.cleanup !== "terminating") return
     clearCaptureReaper(owned)
     cancelCaptureKiller(owned)
     owned.cleanup = "forcing"
     if (originalIsRunning(owned)) {
-      try { owned.child.kill("SIGKILL") } catch {}
+      try { signalCapture(owned, "SIGKILL") } catch {}
     }
     owned.reaper = setTimeout(() => captureCleanupFailed(owned), DICTATION_KILL_BUDGET)
   }
@@ -564,7 +636,7 @@ export const main: Plugin.MainSetup = (ctx) => {
     owned.reaper = setTimeout(() => forceCaptureExit(owned), DICTATION_KILL_BUDGET)
     if (!originalIsRunning(owned)) return
     if (hostPlatformName() !== "win32" || !owned.child.pid) {
-      try { if (!owned.child.kill("SIGTERM")) forceCaptureExit(owned) } catch { forceCaptureExit(owned) }
+      try { if (!signalCapture(owned, "SIGTERM")) forceCaptureExit(owned) } catch { forceCaptureExit(owned) }
       return
     }
     try {
@@ -598,7 +670,7 @@ export const main: Plugin.MainSetup = (ctx) => {
         } catch {}
       }
       if (!treeStopped && originalIsRunning(owned)) {
-        try { owned.child.kill("SIGKILL") } catch {}
+        try { signalCapture(owned, "SIGKILL") } catch {}
       }
     }
     owned.settle(false)
@@ -676,7 +748,9 @@ export const main: Plugin.MainSetup = (ctx) => {
     }
   }
 
-  async function launchDictation(job: DictationJob, input: {threshold?: number; gain?: number; mic?: string}) {
+  async function launchDictation(job: DictationJob, input: {
+    threshold?: number; gain?: number; mic?: string; conversation?: boolean; silence?: number
+  }) {
     try {
       if (capture && !await capture.released) {
         if (canCapture(job)) failDictation(job, DICTATION_CLEANUP_ERROR)
@@ -685,14 +759,19 @@ export const main: Plugin.MainSetup = (ctx) => {
       if (!canCapture(job)) return
       const helper = await helperPath(ctx.client as any, ctx.id)
       if (!canCapture(job)) return
-      const args = [helper, "dictate", "--threshold", String(input.threshold ?? -35), "--gain", String(input.gain ?? 6)]
-      if (input.mic) args.push("--mic", input.mic)
-      const child = spawn(python(), args, {stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: hostEnv()})
+      const args = captureArgs(helper, {...input, conversation: job.conversation})
+      // POSIX: the helper leads its own process group so a forced stop can end
+      // the whole capture tree (helper and its ffmpeg) with one group signal.
+      // Windows uses `taskkill /T` on the original child instead.
+      const child = spawn(python(), args, {
+        stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: hostEnv(),
+        ...(hostPlatformName() === "win32" ? {} : {detached: true}),
+      })
       let settle!: Capture["settle"]
       const released = new Promise<boolean>(resolve => { settle = resolve })
-      const owned: Capture = capture = job.capture = {child, window: job.window, released, settle, cleanup: "open"}
+      const owned: Capture = capture = job.capture = {child, window: job.window, released, settle, cleanup: "open", turnID: job.turnID}
       attachDictation(job, owned)
-      ctx.log.write("info", "tui-voice dictation started", {window: job.window})
+      ctx.log.write("info", job.conversation ? "tui-voice live started" : "tui-voice dictation started", {window: job.window})
     } catch (error) {
       failDictation(job, String((error as Error)?.message ?? error))
     }
@@ -710,6 +789,17 @@ export const main: Plugin.MainSetup = (ctx) => {
       }
       let value: any
       try { value = JSON.parse(line.trim()) } catch { return }
+      if (value?.event === "capture") {
+        if (Number.isSafeInteger(value.pid) && value.pid > 0) owned.recorderPid = value.pid
+        return
+      }
+      if (job.conversation && LIVE_CAPTURE_EVENTS.has(value?.event)) {
+        // Turns keep flowing while stopping: OFF drains the final turn, and the
+        // renderer's controller returns it to the draft instead of sending it.
+        const live = liveCaptureEvent(job.turnID, value)
+        if (live) provider.emit("live", live, job.window)
+        return
+      }
       if (value?.ok === true) {
         endDictation(job, "ready", {text: String(value.text || "")})
       } else if (value?.ok === false) {
@@ -730,7 +820,9 @@ export const main: Plugin.MainSetup = (ctx) => {
       } else if (job.stage !== "stopping") {
         if (value?.event === "model") {
           emitDictation(job, value.state === "ready" ? "ready-model" : "model", {detail: String(value.state || "")})
-        } else if (value?.event === "partial" && typeof value.text === "string") {
+        } else if (value?.event === "partial" && typeof value.text === "string" && !job.conversation) {
+          // Live never paints partial hypotheses into the draft; its words
+          // arrive only as whole turns on the `live` event.
           emitDictation(job, "partial", {text: value.text})
         }
       }
@@ -767,13 +859,56 @@ export const main: Plugin.MainSetup = (ctx) => {
       }
       clearCaptureReaper(owned)
       cancelCaptureKiller(owned)
-      if (capture === owned) capture = undefined
-      owned.settle(true)
+      // The helper exiting is not the recorder exiting: release the microphone
+      // only once the recorder (or, on POSIX, the helper's group) is gone.
+      releaseWhenRecorderGone(owned)
     })
   }
 
+  /** What may outlive the helper: its recorder (Windows) or its process group (POSIX). */
+  function captureRemains(owned: Capture) {
+    if (hostPlatformName() === "win32") return owned.recorderPid !== undefined && hostAlive(owned.recorderPid)
+    return owned.child.pid !== undefined && hostAlive(owned.child.pid, true)
+  }
+
+  function releaseCapture(owned: Capture) {
+    clearCaptureReaper(owned)
+    if (capture === owned) capture = undefined
+    owned.settle(true)
+  }
+
+  function releaseWhenRecorderGone(owned: Capture) {
+    if (disposed || !captureRemains(owned)) {
+      releaseCapture(owned)
+      return
+    }
+    // POSIX: a recorder that ignored SIGTERM, or one a crashed helper left
+    // behind, is still in the helper's group: end the group.
+    if (hostPlatformName() !== "win32" && owned.child.pid) hostKillGroup(owned.child.pid, "SIGKILL")
+    // Windows: the helper's job object ends its recorder when the helper exits
+    // (even on a crash); main only waits for that, and never kills a pid it
+    // cannot prove is still the recorder.
+    const started = Date.now()
+    const poll = () => {
+      owned.reaper = undefined
+      if (disposed || !captureRemains(owned)) {
+        releaseCapture(owned)
+        return
+      }
+      if (owned.cleanup !== "failed" && Date.now() - started >= RECORDER_EXIT_BUDGET) {
+        // Keep the reservation: a new capture is refused with the cleanup error
+        // until the recorder is really gone (still checked once a second).
+        owned.cleanup = "failed"
+        owned.settle(false)
+        ctx.log.write("error", "tui-voice recorder outlived its helper", {pid: owned.recorderPid ?? owned.child.pid})
+      }
+      owned.reaper = setTimeout(poll, owned.cleanup === "failed" ? 1000 : 100)
+    }
+    owned.reaper = setTimeout(poll, 100)
+  }
+
   function attach(job: Job) {
-    const emit = (phase: string, extra: { text?: string; detail?: string; chunk?: number } = {}) => {
+    const emit = (phase: string, extra: { text?: string; detail?: string; chunk?: number; seconds?: number } = {}) => {
       if (job.kind === "clone") {
         provider.emit("clone", { phase, ...extra }, job.window)
       } else if (speech === job && !job.stopped) {
@@ -838,9 +973,12 @@ export const main: Plugin.MainSetup = (ctx) => {
         return
       }
       if (value?.event === "speaking") return
-      if (value?.event === "playing") {
-        if (job.kind === "say" && Number.isSafeInteger(value.chunk)) emit("playing", { chunk: value.chunk })
-        ctx.log.write("info", "tui-voice playing", { kind: job.kind, chunk: value.chunk })
+      if (value?.event === "playing" || value?.event === "played") {
+        if (job.kind !== "say" || !Number.isSafeInteger(value.chunk) || value.chunk < 0) return
+        const seconds = value.event === "playing" ? playbackSeconds(value.seconds) : undefined
+        const progress = { chunk: value.chunk, ...(seconds === undefined ? {} : { seconds }) }
+        emit(value.event, progress)
+        ctx.log.write("info", `tui-voice ${value.event}`, { kind: job.kind, ...progress })
         return
       }
       if (value?.ok === true && job.kind === "say") {

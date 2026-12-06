@@ -25,20 +25,21 @@
  *               tui     tui.voice.mute.alt     f10
  *   voices      desktop tui-voice.voices       (unbound)
  *               tui     (no command)
+ *   live        desktop tui-voice.live         ctrl+alt+l
+ *               tui     tui.voice.live         ctrl+alt+l
  *
  * One TUI action has two command ids: a palette command and a legacy alternate.
  * A custom stored chord is applied to the first id and the other id is left
  * unbound, so the old chord becomes inert instead of staying active beside the
- * new one. The TUI settings (`ctrl+alt+s`) and Live (`ctrl+alt+l`) commands are
- * not editable here, but a voice chord that would collide with them is still
- * reported.
+ * new one. The TUI settings command (`ctrl+alt+s`) is not editable here, but a
+ * voice chord that would collide with it is still reported.
  */
 
 import { hostPlatformName } from "./runtime_safe.ts"
 
 export type Platform = "macos" | "windows" | "linux"
 export type VoiceSurface = "desktop" | "tui"
-export type VoiceActionId = "dictate" | "read-last" | "read-aloud" | "voices"
+export type VoiceActionId = "dictate" | "read-last" | "read-aloud" | "voices" | "live"
 
 export const VOICE_SURFACES: readonly VoiceSurface[] = ["desktop", "tui"]
 
@@ -47,6 +48,7 @@ export const VOICE_ACTION_IDS: readonly VoiceActionId[] = [
   "read-last",
   "read-aloud",
   "voices",
+  "live",
 ]
 
 export function isVoiceActionId(value: unknown): value is VoiceActionId {
@@ -151,6 +153,24 @@ export const VOICE_ACTIONS = [
     ],
     tui: [],
   },
+  {
+    id: "live",
+    label: "Start or stop Live conversation",
+    desktop: [
+      {
+        commandId: "tui-voice.live",
+        title: "Voice: start or stop Live conversation",
+        bind: "ctrl+alt+l",
+      },
+    ],
+    tui: [
+      {
+        commandId: "tui.voice.live",
+        title: "Voice: Live conversation",
+        bind: "ctrl+alt+l",
+      },
+    ],
+  },
 ] as const satisfies readonly VoiceAction[]
 
 /** The Desktop command defaults, plus `none` for the unbound voices command. */
@@ -159,6 +179,7 @@ export const DEFAULT_VOICE_BINDS = {
   "read-last": "mod+alt+shift+u",
   "read-aloud": "mod+shift+m",
   voices: "none",
+  live: "ctrl+alt+l",
 } as const satisfies Record<VoiceActionId, string>
 
 /** The TUI defaults that differ from the Desktop ones. */
@@ -167,6 +188,7 @@ export const TUI_VOICE_BINDS = {
   "read-last": [],
   "read-aloud": ["ctrl+alt+m", "f10"],
   voices: [],
+  live: ["ctrl+alt+l"],
 } as const satisfies Record<VoiceActionId, readonly string[]>
 
 /**
@@ -181,12 +203,6 @@ export type VoiceSupportCommand = {
 }
 
 export const VOICE_SUPPORT_COMMANDS: readonly VoiceSupportCommand[] = [
-  {
-    commandId: "tui.voice.live",
-    label: "Toggle Live conversation",
-    surface: "tui",
-    bind: "ctrl+alt+l",
-  },
   {
     commandId: "tui.voice.settings",
     label: "Open voice settings",

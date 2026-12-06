@@ -23,3 +23,7 @@ See the [memory note format](docs/memory/README.md). Active assignments remain i
 - [Read-aloud persistence](docs/memory/read-aloud-persistence.md)
 
 - [Desktop Read the last reply aloud default](docs/memory/desktop-read-last-reply-shortcut-default.md)
+
+- [Desktop Live uses OpenCode's native queue](docs/memory/desktop-live-uses-native-queue.md)
+
+- [Desktop Live previews use quiet non-overlapping cuts](docs/memory/desktop-live-preview-uses-quiet-cuts.md)

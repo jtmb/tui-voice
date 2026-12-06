@@ -39,7 +39,7 @@ const tuiSource = readFileSync(new URL("../tui.tsx", import.meta.url), "utf8")
 const keybindSource = readFileSync(new URL("../src/keybinds.ts", import.meta.url), "utf8")
 
 test("defaults match the command ids and binds registered today", () => {
-  assert.deepEqual(VOICE_ACTION_IDS, ["dictate", "read-last", "read-aloud", "voices"])
+  assert.deepEqual(VOICE_ACTION_IDS, ["dictate", "read-last", "read-aloud", "voices", "live"])
   assert.deepEqual(VOICE_ACTIONS.map(action => action.id), [...VOICE_ACTION_IDS])
 
   const desktop = VOICE_ACTIONS.map(action => action.desktop.map(registration => registration.commandId))
@@ -48,6 +48,7 @@ test("defaults match the command ids and binds registered today", () => {
     ["tui-voice.read-last"],
     ["tui-voice.read-aloud"],
     ["tui-voice.voices"],
+    ["tui-voice.live"],
   ])
   const tui = VOICE_ACTIONS.map(action => action.tui.map(registration => registration.commandId))
   assert.deepEqual(tui, [
@@ -55,7 +56,13 @@ test("defaults match the command ids and binds registered today", () => {
     ["tui.voice.read-last"],
     ["tui.voice.mute", "tui.voice.mute.alt"],
     [],
+    ["tui.voice.live"],
   ])
+  // Desktop Live (owner decision 2026-12-04) is a rebindable voice action on both surfaces.
+  assert.match(guiSource,
+    /id: "live",\s+title: "Voice: start or stop Live conversation",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "live", keybindRulesPlatform\(\)\) \?\? undefined/)
+  assert.match(tuiSource, /id: "tui\.voice\.live",[\s\S]*?bind: liveBinds\[0\] \?\? false/)
+  assert.match(tuiSource, /tuiCommandBindPair\(voiceKeybinds\(\), "live"\)/)
 
   // Desktop reads the exact command registration, not a copied guess. Each
   // bind comes from the shared store through the UI mapping helper, so a saved
@@ -89,8 +96,7 @@ test("defaults match the command ids and binds registered today", () => {
   assert.match(tuiSource.slice(readLastStart, readLastEnd), /bind: readLastBinds\[0\] \?\? false/)
 
   // Support commands are not editable but still participate in conflicts.
-  assert.deepEqual(VOICE_SUPPORT_COMMANDS.map(command => command.bind), ["ctrl+alt+l", "ctrl+alt+s"])
-  assert.match(tuiSource, /id: "tui\.voice\.live",[\s\S]*?bind: "ctrl\+alt\+l"/)
+  assert.deepEqual(VOICE_SUPPORT_COMMANDS.map(command => command.bind), ["ctrl+alt+s"])
   assert.match(tuiSource, /id: "tui\.voice\.settings",[\s\S]*?bind: "ctrl\+alt\+s"/)
 
   // The exported defaults are exactly what those registrations say.
@@ -312,9 +318,11 @@ test("voice-vs-voice conflicts name the other action", () => {
 test("Desktop read-last fallback and aliases agree on Windows, Linux and macOS", () => {
   assert.deepEqual(DEFAULT_VOICE_BINDS, {
     dictate: "mod+shift+v", "read-last": "mod+alt+shift+u", "read-aloud": "mod+shift+m", voices: "none",
+    live: "ctrl+alt+l",
   })
   assert.deepEqual(TUI_VOICE_BINDS, {
     dictate: ["f9", "ctrl+alt+v"], "read-last": [], "read-aloud": ["ctrl+alt+m", "f10"], voices: [],
+    live: ["ctrl+alt+l"],
   })
   for (const [platform, alias, label] of [
     ["windows", "Ctrl+Alt+Shift+U", "Ctrl+Alt+Shift+U"],

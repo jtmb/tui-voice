@@ -77,31 +77,98 @@ requirements remain.
 
 ## Live Conversation
 
-Source: owner decision 2026-11-22, binding plan W11 (voice tabs, keybinds,
-persistence and Live Conversation), and the dated W11b amendment
-(`docs/planning/operations/ws-w11b-cloud-llm-amendment-20261122.md`) allowing a
-cloud conversation model while speech stays local.
+The [Live Conversation policy](docs/memory/live-conversation-pr7.md)
+distinguishes the selected conversation model from local speech processing.
 
-- Live Conversation is **optional and starts Off**. It is a TUI surface; the
-  Desktop bundle has no Live code.
+- Live Conversation is **optional and starts Off** on both surfaces. In the
+  **Desktop app**, use the Voice pill row, `Ctrl+Alt+L` (the shared,
+  rebindable `live` voice action) or the Live tab switch. Live's On state is never
+  stored, so it never starts by itself after a restart.
+- On Desktop a spoken turn goes to **the chat where you turned Live on**, to
+  that chat's agent and selected model. Live can keep running while you look
+  at another chat in the same window and the original tab remains available.
+  The bottom status names the original chat and offers **Return to chat** and
+  **Turn Live off**. It never shows spoken words in another chat.
+- Live should start speaking promptly and avoid reloading the local voice model
+  at every sentence break. It starts a reusable speech worker while listening,
+  keeps the configured idle limit, and tries to bring the worker back if it
+  unloads. The first available sentence starts without waiting for more text.
+  On Desktop the helper starts with the first sentence in the batch and can
+  prepare the next one while it plays. Gaps can still happen while waiting
+  for text, synthesis, or the next playback request; this is not gapless audio.
+- Live replies are read as a **spoken summary**: prose is read; code blocks,
+  tables and bare file lists are skipped with one short spoken cue each ("Code
+  skipped."). Tool output is never spoken. Ordinary read-aloud is unchanged and
+  never speaks a reply Live already owns.
+- Live is **hands-free with barge-in**: it listens continuously while On and a
+  normal pause finishes a turn. Speaking over a reply silences that reply's
+  playback immediately and for the rest of the reply. Speaking **never cancels
+  the model's work** (owner decision 2026-12-05, "Stop voice, queue words").
+  Only the chat's own Stop control stops running work. A full Live queue stops
+  Live and applies the same recovery as Off.
+- **Desktop shows your newest whole recognized words** in the existing Voice
+  footer beside the message box in the original chat. This short preview is
+  read-only; typing, Enter and edits remain yours. Local recognition commits
+  shorter chunks and reuses their text for the final turn, with one bounded
+  worker and no extra recognition pass. It skips short cuts when busy.
+- **Desktop submits only normally finalized turns.** Each carries its own
+  native message ID and is sent to OpenCode's queue, never as a mid-reply steer.
+  The native queued row is visible while any older reply is still working,
+  including one you typed. Native acceptance clears Live's copy; delivery makes
+  it one chat message. Only matching inbox delivery gives Live ownership of
+  the reply's speech; a newer matching delivery retires the old reply.
+  A busy or unknown chat status at submission never requests a wake to start
+  queued work. A confirmed idle submission can request one. Already queued
+  text can remain queued after the chat's Stop button or at the exact idle
+  boundary. Live never automatically retries a send or withdrawal whose result
+  is uncertain.
+- On Desktop, Off or failure stops capture and playback and may withdraw only
+  Live's own still-pending message IDs on the original connection. Clear the
+  preview first. Return known unsent or confirmed withdrawn words to the
+  original draft once, including unsent words recovered after a helper failure.
+  If the result is unknown, tell the user to check the chat before repeating
+  the words. Delivered text stays in chat.
+- **TUI Live** still holds finished words until the reply ends, including a
+  reply you typed. The chat's own Stop lets the held turn go next; other
+  interruptions return held and still-recognizing words to the draft. The TUI
+  keeps its optional read-only line above the message box visible during
+  replies, shows the latest words on narrow terminals, and keeps the footer
+  one row tall.
+- Live and manual dictation share the one microphone reservation; only one of
+  them can listen at a time.
 - **Only while it is explicitly On** may it listen continuously, submit
   finalized spoken turns to the model the user already selected, and speak the
   replies. This is the only automatic submission in the plugin; manual
   dictation still never sends (see Dictation).
 - Ordinary read-aloud stays a separate control. Muting Live must not write the
   read-aloud preference, and Live must not start muted because read-aloud is Off.
-- Turning Live off, changing mode or switching chats stops stale activity —
-  capture, pending responses and playback — and preserves unsubmitted recognized
-  words in the original chat's draft.
+- Turning Live off, changing mode, closing the original tab or window, or
+  losing the original chat, connection or selected model stops capture and
+  playback and preserves known unsent words in the original draft. The TUI still
+  stops when you switch chats. Desktop also stops on a switch if it cannot
+  keep a visible status and a way back in that window. A background Desktop
+  turn is sent only when OpenCode can confirm the original tab, connection,
+  committed model and provider endpoint. Live never changes the model from the
+  background to force a match.
 - Speech stays local: microphone audio, Whisper recognition and Kokoro speech
   never leave this machine and no audio is uploaded.
 - The conversation model may be the model already selected in OpenCode,
   including a cloud/remote model. Only while Live is On, finalized speech turns
   are sent to that model and its replies come back; those turns and replies
-  leave the machine when the provider is remote. The TUI says so in the Live
-  settings and when Live starts. It must never describe a remote model as local.
-- The footer stays one row; Live state uses the existing footer, not a new
-  surface.
+  leave the machine when the provider is remote. The TUI and the Desktop Live tab
+  say so, and both name the remote model when Live starts. Neither may describe a
+  remote model as local.
+- The TUI footer stays one row; Live state uses the existing footer, not a new
+  surface. On Desktop, Live state uses the existing Voice pill.
+- Changing the selected model while Live is On — provider, model or variant, or
+  the model becoming unavailable — stops Live with a message; the user turns it
+  on again to use the new model.
+- A chat on a **remote OpenCode server** always counts as cloud, even when that
+  server's model is on its own loopback address: the turns leave this machine.
+- Desktop chats are identified by server and session together; unsent Live
+  words are only ever written into the chat (on the server) they came from.
+- While Live is On it owns the microphone and the speaker: manual dictation,
+  Read the last reply and voice previews wait until Live is turned off.
 
 ## Settings
 
@@ -167,15 +234,23 @@ cloud conversation model while speech stays local.
 - Fresh TUI from outside the repository: `🎙` microphone icon is in the bottom footer.
 - `Ctrl+Alt+V`/`F9`/`/dictate` changes it to `Listening`.
 - A test turn inserts the exact transcript and does not send.
-- A turn during a running reply queues and later inserts.
+- A manual dictation turn during a running reply queues its draft text and
+  inserts it when the message box returns.
 - Settings dialog opens with `Ctrl+Alt+S`, uses the active theme, and values stick.
 - Read-aloud On produces local speech; Off produces none. Muting during speech
   and unmuting resumes the interrupted reply.
 - Live Conversation stays Off until switched on; while On a spoken turn reaches
   the selected model (local or cloud) and its reply is spoken; a cloud model
   shows the remote notice naming the provider, and audio stays local; turning it
-  off, changing mode or switching chats stops stale capture/playback and keeps
-  unsubmitted words.
+  off or changing mode stops stale capture/playback and keeps unsubmitted
+  words. Desktop switching within a window never routes words to the new chat;
+  closing the original tab or losing its model/connection stops Live.
+- Desktop Live shows the newest whole words in the existing Voice footer only
+  in the original chat. A normally finalized turn appears as a native queued
+  row while an older reply runs, then as one chat message on delivery. Busy
+  and unknown status never request a wake. Off withdraws only pending Live
+  IDs when confirmed on the original connection. TUI Live still holds turns
+  locally until the reply ends.
 - Plugin survives a full TUI restart.
 - `voice_helper.py doctor` reports audio and speech ready on a clean supported
   OS, and names the exact command when something is missing.

@@ -55,7 +55,8 @@ test("Desktop rows show the voice setting and the host shortcut separately", () 
     effective: commandId => commandId === "tui-voice.dictate" ? ["Ctrl", "Shift", "V"] : [],
     platform: "windows",
   })
-  assert.equal(rows.length, 4)
+  assert.equal(rows.length, 5)
+  assert.ok(rows.some(row => row.action === "live"), "Live conversation is a Keybinds row")
   const dictate = rows.find(row => row.action === "dictate")
   assert.ok(dictate)
   if (dictate) {

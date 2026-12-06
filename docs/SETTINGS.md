@@ -3,7 +3,24 @@
 On Desktop, open **Settings → Voice**, choose **Voice settings** from the
 composer's Voice pill, or run `/voices`. All three open the same native
 Settings page, with Voices, Dictation, Read-aloud, Live, and Keybinds tabs.
-Microphone tuning and Live Conversation are still configured in the TUI.
+Microphone tuning is still configured in the TUI.
+
+## Desktop Live tab
+
+| Row | Default | Choices | Effect |
+| --- | --- | --- | --- |
+| Live conversation | Off | On/Off | Starts hands-free conversation in the open chat, or stops the current run. In another chat in the same window, Live shows status and offers **Return to chat** and **Turn Live off** while the original tab remains available. Live is Off after every restart. Same as the Voice pill row and `Ctrl+Alt+L`. |
+| Where your words go | Not checked | — | After Live starts: "This machine" for a local endpoint, or "Cloud · provider/model" when finalized turns and replies leave the machine. |
+| Speak Live replies | On | On/Off | Live's own reply sound (`liveMuted`). Never changes read-aloud. |
+| Pause before sending | 0.8 s | 0.5, 0.8, 1.2, 2 s | How long you stay quiet to finish a spoken turn before Live submits it (`liveSilence`, clamped to 0.2–5 s). If a reply is running, OpenCode queues the finished turn. |
+
+While Live is On, the Voice footer beside the original message box shows a short,
+read-only preview of your newest recognized words. The preview never edits the
+draft. Once OpenCode accepts the finished turn, Live clears its copy.
+
+Both values are stored in the Desktop `prefs` store beside read-aloud. The Live
+shortcut is the `live` row on the Keybinds tab (default `Ctrl+Alt+L` on both
+surfaces); OpenCode's own Settings → Shortcuts still wins.
 
 ## TUI
 

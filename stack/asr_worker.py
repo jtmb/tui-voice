@@ -395,6 +395,18 @@ def transcribe(model, raw):
     return summarize(segments)
 
 
+def reply(connection, message):
+    """Answer one client, never dying because that client has already gone.
+
+    A client that gave up (a short timeout, a stopped Live) closes its end; the
+    worker answers a moment later and the write fails. That must cost one answer,
+    not the worker: the next client may be a transcript someone is waiting for.
+    """
+    try:
+        send_frame(connection, message)
+    except (OSError, ConnectionError):
+        pass
+
 def serve(path, engine, idle_seconds, threads):
     path = Path(path)
     if not worker_transport.is_windows():
@@ -439,14 +451,14 @@ def serve(path, engine, idle_seconds, threads):
                 except (OSError, ValueError, ConnectionError):
                     continue
                 if not isinstance(request, dict):
-                    send_frame(connection, {"ok": False, "error": "Malformed request"})
+                    reply(connection, {"ok": False, "error": "Malformed request"})
                     continue
                 operation = request.get("operation")
                 if operation == "shutdown":
-                    send_frame(connection, {"ok": True, "result": {"stopping": True}})
+                    reply(connection, {"ok": True, "result": {"stopping": True}})
                     break
                 if operation == "status":
-                    send_frame(
+                    reply(
                         connection,
                         {
                             "ok": True,
@@ -471,19 +483,19 @@ def serve(path, engine, idle_seconds, threads):
                         or isinstance(seconds, bool)
                         or not 0 <= seconds <= MAX_IDLE_SECONDS
                     ):
-                        send_frame(
+                        reply(
                             connection,
                             {"ok": False, "error": "seconds must be 0..604800"},
                         )
                         continue
                     idle_limit = seconds
                     last = time.monotonic()  # the new limit counts from now
-                    send_frame(
+                    reply(
                         connection, {"ok": True, "result": {"idle_seconds": seconds}}
                     )
                     continue
                 if operation != "transcribe":
-                    send_frame(
+                    reply(
                         connection, {"ok": False, "error": "Unsupported operation"}
                     )
                     continue
@@ -505,7 +517,7 @@ def serve(path, engine, idle_seconds, threads):
                     }
                 last = time.monotonic()
                 try:
-                    send_frame(connection, response)
+                    reply(connection, response)
                 except OSError:
                     pass
     finally:

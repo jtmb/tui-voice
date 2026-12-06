@@ -51,14 +51,45 @@ export type LiveExecutionEndedEvent = LiveEvent & {
 }
 export type LiveErrorEvent = LiveEvent & {assistantMessageID?: string; error: unknown; message: string}
 
+export type LiveInboxEvent = LiveEvent & {inboxID: string}
+
 export type LiveEventHandlers = {
+  /** The server accepted this message durably; it is not the reply's owner yet. */
+  onInboxEnqueued?: (event: LiveInboxEvent) => void
+  /** The server delivered this pending message: its reply is the one that follows. */
+  onInboxDelivered?: (event: LiveInboxEvent) => void
+  /** This pending message was cancelled (by anyone) before it was delivered. */
+  onInboxCancelled?: (event: LiveInboxEvent) => void
   onStepStarted?: (event: LiveStepEvent) => void
+  onStepEnded?: (event: LiveStepEvent & {finish: string}) => void
   onTextStarted?: (event: LiveTextEvent) => void
   onTextDelta?: (event: LiveTextDeltaEvent) => void
   onTextEnded?: (event: LiveTextEndedEvent) => void
   onExecutionStarted?: (event: LiveEvent) => void
   onExecutionEnded?: (event: LiveExecutionEndedEvent) => void
   onError?: (event: LiveErrorEvent) => void
+}
+
+/**
+ * A fresh inbox/message id in the server's own format ("msg_" plus a
+ * time-ordered 12-hex prefix and 14 random base62 characters, as
+ * @opencode/schema's Identifier.ascending produces). Live mints one before it
+ * sends a spoken turn, so it can recognise exactly its own message in the
+ * inbox and in delivery events, even if the acknowledgement is lost.
+ */
+const ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+let lastIdTime = 0
+let idCounter = 0
+export function liveMessageID(now = Date.now()): string {
+  if (now !== lastIdTime) { lastIdTime = now; idCounter = 0 }
+  idCounter++
+  const value = BigInt(now) * 0x1000n + BigInt(idCounter)
+  let time = ""
+  for (let index = 0; index < 6; index++) {
+    time += Number((value >> BigInt(40 - 8 * index)) & 0xffn).toString(16).padStart(2, "0")
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(14))
+  return "msg_" + time + Array.from(bytes, byte => ID_CHARS[byte % 62]).join("")
 }
 
 export class LiveAdapterError extends Error {
@@ -88,6 +119,14 @@ function selectedModel(context: any): LiveModelSelection {
 
 function sameModel(a: LiveModelSelection, b: LiveModelSelection): boolean {
   return a.providerID === b.providerID && a.modelID === b.modelID && a.variant === b.variant
+}
+
+/** `SessionInfo.model` uses `id`; the composer's selection uses `modelID`. */
+export function liveCommittedModel(value: unknown): LiveModelSelection | undefined {
+  const model = value as {providerID?: unknown; id?: unknown; variant?: unknown} | undefined
+  if (typeof model?.providerID !== "string" || typeof model.id !== "string") return undefined
+  const variant = typeof model.variant === "string" && model.variant && model.variant !== "default" ? model.variant : undefined
+  return {providerID: model.providerID, modelID: model.id, ...(variant ? {variant} : {})}
 }
 
 /**
@@ -138,7 +177,23 @@ function messageFor(error: unknown): string {
       : "OpenCode could not complete the live response."
 }
 
-export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNetwork?: boolean} = {}) {
+export function createOpenCodeLiveAdapter(context: any, options: {
+  allowPrivateNetwork?: boolean
+  /**
+   * True when the OpenCode server that runs this chat is not on this machine.
+   * Its model endpoint is then resolved on that server, so even a loopback
+   * `baseURL` there means finalized turns leave this machine: always cloud.
+   */
+  remoteServer?: () => boolean
+  /**
+   * Desktop when its original chat is in the background. Verify the server's
+   * committed model, rather than switching it to match a different composer.
+   * The TUI and a foreground Desktop chat keep using the selected model.
+   */
+  requireCommittedModel?: () => boolean
+  /** Cleanup may outlive the route, but never moves to a replacement connection. */
+  admissionTransport?: () => boolean
+} = {}) {
   function currentSession(): string | null {
     const route = context.ui?.router?.current?.()
     return route?.type === "session" && typeof route.sessionID === "string" ? route.sessionID : null
@@ -167,14 +222,24 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
     }
   }
 
+  function assertCommittedDestination(session: any, sessionID: string, model: LiveModelSelection, directory: string) {
+    if (session?.id !== sessionID || session.time?.archived != null || session.location?.directory !== directory) {
+      fail("session-unavailable", "Live could not verify its original chat. Unsent words stay in that chat's draft.")
+    }
+    const committed = liveCommittedModel(session.model)
+    if (!committed || !sameModel(committed, model)) {
+      fail("model-changed", "Live could not verify the model in its original chat. Unsent words stay in that chat's draft.")
+    }
+  }
+
   async function inspect(sessionID: string, signal?: AbortSignal) {
     abortIfNeeded(signal)
     assertCurrent(sessionID)
     const model = selectedModel(context)
-    if (!context.client?.session?.prompt || !context.client?.session?.interrupt
+    if (!context.client?.session?.prompt
         || !context.client?.session?.switchModel || !context.client?.session?.get
         || !context.client?.provider?.get || !context.client?.model?.list) {
-      fail("unsupported-host", "Live conversation requires OpenCode v2 prompt, interrupt, model and provider APIs.")
+      fail("unsupported-host", "Live conversation requires OpenCode v2 prompt, model and provider APIs.")
     }
     const result = await context.client.session.get({sessionID}, {signal})
     abortIfNeeded(signal)
@@ -185,6 +250,7 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
       fail("session-unavailable", "OpenCode could not resolve the current chat and its model configuration.")
     }
     const location = {directory: session.location.directory}
+    if (options.requireCommittedModel?.()) assertCommittedDestination(session, sessionID, model, location.directory)
     const [providerResult, modelsResult] = await Promise.all([
       context.client.provider.get({providerID: model.providerID, location}, {signal}),
       context.client.model.list({location}, {signal}),
@@ -209,7 +275,7 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
       session,
       snapshot: {
         sessionID, model, location,
-        cloud: endpoint.cloud,
+        cloud: endpoint.cloud || options.remoteServer?.() === true,
         ...(endpoint.baseURL ? {baseURL: endpoint.baseURL} : {}),
       } satisfies LiveSessionSnapshot,
     }
@@ -224,7 +290,9 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
     return checked.snapshot
   }
 
-  async function prompt(expected: LiveSessionSnapshot, text: string, request: {signal?: AbortSignal} = {}) {
+  async function prompt(expected: LiveSessionSnapshot, text: string, request: {
+    signal?: AbortSignal; id?: string; early?: {park: boolean; onDispatch(): void}
+  } = {}) {
     const value = text.trim()
     if (!value) fail("empty-turn", "There is no recognized speech to send.")
     abortIfNeeded(request.signal)
@@ -236,39 +304,70 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
         || expected.location.directory !== checked.snapshot.location.directory) {
       fail("model-changed", "The model or its endpoint changed. Restart Live conversation before sending another turn.")
     }
-    const committed = checked.session.model
-    const needsSelection = committed?.providerID !== expected.model.providerID
-      || committed?.id !== expected.model.modelID
-      || (committed?.variant === "default" ? undefined : committed?.variant) !== expected.model.variant
-    if (needsSelection) {
+    const cannotSwitch = () => options.requireCommittedModel?.() || (request.early && (request.early.park || busy(expected.sessionID) !== false))
+    if (request.early && (!request.id || options.admissionTransport?.() === false))
+      fail("session-unavailable", "Live could not verify its original chat. Unsent words stay in that chat's draft.")
+    if (cannotSwitch()) {
+      // Model/catalog calls took time. Verify the original stored selection
+      // again immediately before submitting, without changing it. A model
+      // event can also abort the run while this read is in flight.
+      const latest = await context.client.session.get({sessionID: expected.sessionID}, {signal: request.signal})
+      abortIfNeeded(request.signal)
+      assertCurrent(expected.sessionID, expected.model)
+      assertCommittedDestination(latest?.data ?? latest, expected.sessionID, expected.model, expected.location.directory)
+    } else {
+      const committed = liveCommittedModel(checked.session.model)
+      const needsSelection = !committed || !sameModel(committed, expected.model)
       // A running manual response must never be redirected to another model.
-      assertIdle(expected.sessionID)
-      await context.client.session.switchModel({
-        sessionID: expected.sessionID,
-        model: {
-          id: expected.model.modelID,
-          providerID: expected.model.providerID,
-          ...(expected.model.variant ? {variant: expected.model.variant} : {}),
-        },
-      }, {signal: request.signal})
+      if (needsSelection) {
+        assertIdle(expected.sessionID)
+        await context.client.session.switchModel({
+          sessionID: expected.sessionID,
+          model: {
+            id: expected.model.modelID,
+            providerID: expected.model.providerID,
+            ...(expected.model.variant ? {variant: expected.model.variant} : {}),
+          },
+        }, {signal: request.signal})
+        // The selection was initiated in the original foreground chat.
+        // If it left the screen while awaiting the acknowledgement, verify
+        // the stored model before sending in the background.
+        if (cannotSwitch()) {
+          abortIfNeeded(request.signal)
+          assertCurrent(expected.sessionID, expected.model)
+          const latest = await context.client.session.get({sessionID: expected.sessionID}, {signal: request.signal})
+          abortIfNeeded(request.signal)
+          assertCurrent(expected.sessionID, expected.model)
+          assertCommittedDestination(latest?.data ?? latest, expected.sessionID, expected.model, expected.location.directory)
+        }
+      }
     }
     abortIfNeeded(request.signal)
     assertCurrent(expected.sessionID, expected.model)
-    // Once dispatched, admission must settle even if OFF aborts preflight work.
-    // Aborting this request could hide a successfully admitted server execution
-    // from the controller, which must then interrupt that exact execution.
+    if (request.early && options.admissionTransport?.() === false)
+      fail("session-unavailable", "Live could not verify its original chat. Unsent words stay in that chat's draft.")
+    // Off aborts preflight, not the admission request. Once on the wire it may
+    // succeed anyway, so keep accepting its receipt and reconcile by exact ID.
     let admitted: any
+    // A spoken turn is never a steer: a steer lands at the next model call,
+    // mid-reply, and a client's idea of "idle" can be stale by the time the
+    // server reads the request. `queue` starts a new turn at the next idle
+    // boundary (immediately on an idle chat) and otherwise waits its turn.
     try {
+      request.early?.onDispatch()
       admitted = await context.client.session.prompt({
         sessionID: expected.sessionID,
+        ...(request.id ? {id: request.id} : {}),
         text: value,
-        delivery: "steer",
-        resume: true,
+        delivery: "queue",
+        // A turn captured behind running work is admitted now, never a wake
+        // after the old execution (possibly a Stop) wins the network race.
+        // The host drains its normal queue at the between-turn boundary.
+        resume: !request.early || (!request.early.park && busy(expected.sessionID) === false),
       })
     } catch (error) {
       // The server may have admitted the request before the connection failed.
-      // This distinct code tells the controller to interrupt its scoped response;
-      // preflight failures above must never cancel unrelated manual execution.
+      // The controller must look up that ID before deciding what it owns.
       fail("admission-uncertain", `OpenCode did not confirm the live message: ${messageFor(error)} Check this chat before repeating it.`)
     }
     const item = admitted?.data ?? admitted
@@ -276,21 +375,95 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
       // Do not retry an uncertain admission: it could submit the same speech twice.
       fail("admission-uncertain", "OpenCode did not confirm the live message. Check this chat before repeating it.")
     }
+    // Live owns the id it minted, and only that id may ever be cancelled. An
+    // acknowledgement for a different id means the server did not take Live's id,
+    // so Live cannot tell which message is its own: refuse, and say to check.
+    if (request.id && item.id !== request.id) {
+      fail("admission-uncertain", "OpenCode acknowledged a different message than the one Live sent. Check this chat before repeating it.")
+    }
     return {id: item.id as string, sessionID: item.sessionID as string}
   }
 
-  async function interrupt(sessionID: string): Promise<boolean> {
-    if (!sessionID || typeof context.client?.session?.interrupt !== "function") {
-      fail("unsupported-host", "OpenCode cannot interrupt this live response.")
-    }
-    // The caller owns this response. A route change must not redirect cancellation
-    // to a newly selected chat, nor prevent cancellation of the old response.
-    const result = await context.client.session.interrupt({sessionID, resume: false})
-    if (typeof result?.interrupted !== "boolean") {
-      fail("interruption-uncertain", "OpenCode did not confirm that the live response stopped.")
-    }
-    return result.interrupted
+  /**
+   * True while the chat is executing, whoever started it; false when it reads
+   * idle; undefined when its state cannot be read. Unreadable is never idle.
+   */
+  function busy(sessionID: string): boolean | undefined {
+    try { return status(sessionID) === "running" } catch { return undefined }
   }
+
+  /**
+   * Whether Live's own message is still pending in the chat's inbox: true while it
+   * waits, false once it is not there (delivered, finished or cancelled), and
+   * undefined when the inbox cannot be read. Read-only.
+   */
+  async function isPending(sessionID: string, id: string, signal?: AbortSignal): Promise<boolean | undefined> {
+    const inbox = context.client?.session?.inbox
+    if (!sessionID || !id || typeof inbox?.list !== "function") return undefined
+    try {
+      const result = await inbox.list({sessionID}, signal ? {signal} : undefined)
+      const items = Array.isArray(result) ? result : result?.data
+      return Array.isArray(items) ? items.some((item: any) => item?.id === id) : undefined
+    } catch { return undefined }
+  }
+
+  const originalTransport = (signal?: AbortSignal) => !signal?.aborted && options.admissionTransport?.() !== false
+
+  async function readAdmission(sessionID: string, id: string, signal?: AbortSignal): Promise<"pending" | "delivered" | "unknown"> {
+    if (!originalTransport(signal) || !sessionID || !id) return "unknown"
+    if (await isPending(sessionID, id, signal) === true && originalTransport(signal)) return "pending"
+    if (!originalTransport(signal)) return "unknown"
+    try {
+      const result = await context.client?.session?.message?.get?.({sessionID, messageID: id}, signal ? {signal} : undefined)
+      const message = result?.data ?? result
+      if (message?.id === id && message.type === "user" && originalTransport(signal)) return "delivered"
+    } catch { /* A missing history item does not prove the prompt was refused. */ }
+    return "unknown"
+  }
+
+  /**
+   * Cancel Live's own spoken message if it is still pending in the chat's inbox.
+   * "cancelled": it was pending and is now removed. "gone": it is no longer
+   * pending (delivered, finished or cancelled by someone else), so there is
+   * nothing for Live to cancel. "unknown": the inbox cannot be read. Only the
+   * id Live minted is ever cancelled, never a text match: another message with
+   * the same words may belong to the user. Live never interrupts the chat; that
+   * is the chat's own Stop control, because no call can stop one execution.
+   */
+  async function cancelPending(sessionID: string, id: string, signal?: AbortSignal): Promise<"cancelled" | "gone" | "unknown"> {
+    if (!originalTransport(signal)) return "unknown"
+    const inbox = context.client?.session?.inbox
+    if (!sessionID || !id || typeof inbox?.list !== "function" || typeof inbox?.cancel !== "function") return "unknown"
+    // null: the inbox could not be read; false: our message is not in it.
+    const pending = async () => {
+      const result = await inbox.list({sessionID}, signal ? {signal} : undefined)
+      const items = Array.isArray(result) ? result : result?.data
+      return Array.isArray(items) ? items.some((item: any) => item?.id === id) : null
+    }
+    if (options.admissionTransport) {
+      // Desktop may have been connected when an acknowledgement arrived, then
+      // lost that connection while we read the queue. Never cancel on its replacement.
+      const initial = await isPending(sessionID, id, signal)
+      if (!originalTransport(signal) || initial === undefined) return "unknown"
+      if (!initial) return "gone"
+    }
+    try {
+      await inbox.cancel({sessionID, inboxID: id}, signal ? {signal} : undefined)
+      return "cancelled"
+    } catch (error) {
+      // It may have been delivered between our decision and the cancel: look.
+      if (!originalTransport(signal)) return "unknown"
+      const stillPending = await pending()
+      if (!originalTransport(signal)) return "unknown"
+      if (stillPending === null) return "unknown"
+      if (!stillPending && options.admissionTransport) {
+        return await readAdmission(sessionID, id, signal) === "delivered" ? "gone" : "unknown"
+      }
+      if (!stillPending) return "gone"
+      throw error
+    }
+  }
+
 
   function subscribe(sessionID: string, handlers: LiveEventHandlers): () => void {
     if (typeof context.data?.on !== "function") {
@@ -331,6 +504,10 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
       on("session.step.started", (data, event) => {
         if (typeof data.assistantMessageID === "string") handlers.onStepStarted?.({...event, assistantMessageID: data.assistantMessageID})
       })
+      if (handlers.onStepEnded) on("session.step.ended", (data, event) => {
+        if (typeof data.assistantMessageID === "string" && typeof data.finish === "string")
+          handlers.onStepEnded?.({...event, assistantMessageID: data.assistantMessageID, finish: data.finish})
+      })
       on("session.text.started", (data, event) => {
         const value = identity(data, event)
         if (value) handlers.onTextStarted?.(value)
@@ -342,6 +519,16 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
       on("session.text.ended", (data, event) => {
         const value = identity(data, event)
         if (value && typeof data.text === "string") handlers.onTextEnded?.({...value, text: data.text})
+      })
+      on("session.inbox.delivered", (data, event) => {
+        if (typeof data.inboxID === "string") handlers.onInboxDelivered?.({...event, inboxID: data.inboxID})
+      })
+      if (handlers.onInboxEnqueued) on("session.inbox.enqueued", (data, event) => {
+        if (typeof data.inboxID === "string" && data.item?.type === "user")
+          handlers.onInboxEnqueued?.({...event, inboxID: data.inboxID})
+      })
+      on("session.inbox.cancelled", (data, event) => {
+        if (typeof data.inboxID === "string") handlers.onInboxCancelled?.({...event, inboxID: data.inboxID})
       })
       on("session.execution.started", (_data, event) => handlers.onExecutionStarted?.(event))
       on("session.execution.succeeded", (_data, event) => handlers.onExecutionEnded?.({...event, outcome: "succeeded"}))
@@ -360,5 +547,5 @@ export function createOpenCodeLiveAdapter(context: any, options: {allowPrivateNe
     return close
   }
 
-  return {currentSession, snapshot, prompt, interrupt, subscribe}
+  return {currentSession, snapshot, prompt, subscribe, busy, isPending, readAdmission, cancelPending}
 }

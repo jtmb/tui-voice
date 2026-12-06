@@ -2,8 +2,10 @@ import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import { readFileSync } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { test } from "node:test"
+import { spawnSync as nodeSpawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { runInNewContext } from "node:vm"
 
 // Exercises the main process methods in the same single-file bundle that the
@@ -71,7 +73,10 @@ function fakeClock() {
   }
 }
 
-function fixture({ delayedPath, clock, platform = "linux" } = {}) {
+function fixture({
+  delayedPath, clock, platform = "linux", realSpawn,
+  sourceBuild, startupTrace, rejectVoiceRegistration = false,
+} = {}) {
   const children = []
   const events = []
   const connections = []
@@ -81,6 +86,26 @@ function fixture({ delayedPath, clock, platform = "linux" } = {}) {
   const module = { exports: {} }
   function spawn(exe, args, options) {
     assert.equal(options.windowsHide, true)
+    if (realSpawn) {
+      // Real processes: taskkill runs for real; the helper is a harmless fixture.
+      if (exe === "taskkill") {
+        kills.push(args[1])
+        const killer = realSpawn.spawn(exe, args, options)
+        killers.push(killer)
+        return killer
+      }
+      const [runtime, ...prefix] = realSpawn.helper.endsWith(".py") ? pythonCommand() ?? ["no-supported-python"] : [process.execPath]
+      // The sandboxed main passes an empty environment; real interpreters need
+      // the basics (SYSTEMROOT, PATH), and the stand-ins need nothing else.
+      const child = realSpawn.spawn(runtime, [...prefix, realSpawn.helper, realSpawn.pidFile, realSpawn.mode ?? "normal"],
+        { ...options, env: { ...process.env, ...options.env } })
+      // Recorded at spawn: a helper that exits at once may close before a test
+      // gets to wait for it.
+      child.closed = new Promise(resolve => child.once("close", resolve))
+      child.args = args
+      children.push(child)
+      return child
+    }
     const child = new EventEmitter()
     if (exe === "taskkill") {
       kills.push(args[1])
@@ -117,7 +142,8 @@ function fixture({ delayedPath, clock, platform = "linux" } = {}) {
   const sandbox = {
     module, exports: module.exports, setTimeout: clock?.set ?? setTimeout,
     clearTimeout: clock?.clear ?? clearTimeout, setInterval, clearInterval,
-    process: { platform, env: {} },
+    // `kill` only for the real-process tests: main's group signal needs it.
+    process: { platform, env: {}, ...(realSpawn ? { kill: process.kill.bind(process) } : {}) },
     require(id) {
       if (id === "@opencode/plugin/gui") return {
         Ipc: { define: x => x }, Plugin: { define: x => x }, Store: { global: () => null },
@@ -136,16 +162,28 @@ function fixture({ delayedPath, clock, platform = "linux" } = {}) {
   if (sourceProbe) {
     // Do not build, execute or read a stale bundle in source mode. Supply only
     // fake host/Node bindings, using the real IPC schema and main logic.
+    if (sourceBuild !== undefined) sandbox.__VOICE_BUILD__ = sourceBuild
     Object.assign(sandbox, {
       Schema: schema, Ipc: {define: x => x}, spawn, spawnSync: () => ({status: 0}),
       connect, readFileSync: readFileSyncMock, readdirSync: () => [],
       join: (...parts) => parts.join("/"), hostEnv: () => ({}), hostPlatformName: () => platform,
+      // Real group signals only for the real-process tests; fakes keep child.kill.
+      hostKillGroup: (pid, signal) => {
+        if (!realSpawn || platform === "win32") return false
+        try { process.kill(-pid, signal); return true } catch { return false }
+      },
+      // Fakes have no real processes: their recorder is always gone.
+      hostAlive: (pid, group = false) => {
+        if (!realSpawn) return false
+        try { process.kill(group ? -pid : pid, 0); return true } catch (error) { return error?.code === "EPERM" }
+      },
     })
     const ipc = readFileSync(new URL("../src/ipc.ts", import.meta.url), "utf8")
+    const progress = readFileSync(new URL("../src/speech_progress.ts", import.meta.url), "utf8").replace(/^export /gm, "")
     const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8")
     const ipcBody = ipc.slice(ipc.indexOf("export const Voice")).replace("export const Voice", "const Voice")
     const mainBody = main.slice(main.indexOf("type Kind")).replace(/export (?=(?:const|function) )/g, "")
-    runInNewContext(`${stripTypeScriptTypes(ipcBody + "\n" + mainBody)}\nmodule.exports = {main};`, sandbox)
+    runInNewContext(`${stripTypeScriptTypes(ipcBody + "\n" + progress + "\n" + mainBody)}\nmodule.exports = {main};`, sandbox)
   } else runInNewContext(bundle, sandbox)
   const plugin = module.exports.default ?? module.exports
   plugin.main({
@@ -156,8 +194,10 @@ function fixture({ delayedPath, clock, platform = "linux" } = {}) {
     } } },
     provide(ipc, methods) {
       if (ipc?.id === "tui-voice.voice") {
+        if (rejectVoiceRegistration) throw new Error("fixture Voice registration failed")
         definition = ipc
         handlers = methods
+        startupTrace?.push(["provide", ipc.id])
       }
       return {
         emit: (name, payload, window) => {
@@ -169,20 +209,64 @@ function fixture({ delayedPath, clock, platform = "linux" } = {}) {
     },
     windows: { on(event, listener) { assert.equal(event, "close"); closeWindow = listener } },
     onCleanup(fn) { cleanup = fn },
-    log: { write() {} },
+    log: { write(...entry) { startupTrace?.push(entry) } },
   })
   const caller = (window) => ({ window, signal: new AbortController().signal })
   return {
     children, events, closeWindow, cleanup, connections, kills, killers,
     dictate: (action, turnID, window = 1, sessionID = "chat-A", signal) => handlers.dictation(
       {action, turnID, sessionID}, signal ? {window, signal} : caller(window)),
+    live: (action, turnID, window = 1, extra = {}) => handlers.dictation(
+      {action, turnID, sessionID: "chat-A", conversation: true, ...extra}, caller(window)),
     status: () => handlers.status(),
     speak: (requestID, window = 1, startChunk = 0) => handlers.speak({
-      requestID, sessionID: `session-${window}`, voice: "blend-sakura", text: "こんにちは", startChunk,
+      requestID, sessionID: `session-${window}`, voice: "blend-sakura", text: "ã“ã‚“ã«ã¡ã¯", startChunk,
     }, caller(window)),
+    speakBatch: (requestID, text, phrases) => handlers.speak({
+      requestID, sessionID: "session-1", voice: "blend-sakura", text, phrases,
+    }, caller(1)),
     stop: (requestID, window = 1) => handlers.stopSpeech({ requestID }, caller(window)),
   }
 }
+
+test("Desktop main logs its build and Live speech protocol after registering Voice", () => {
+  const startupTrace = []
+  const t = fixture({ startupTrace })
+  try {
+    assert.equal(startupTrace.length, 2, "one startup log follows Voice registration")
+    const [, [, message]] = startupTrace
+    const protocol = t.status().liveSpeechProtocol
+    const build = sourceProbe ? "dev" : message.match(/build=(.+) liveSpeechProtocol=/)?.[1]
+    assert.ok(build, "the startup marker includes the build identifier")
+    assert.deepEqual(startupTrace, [
+      ["provide", "tui-voice.voice"],
+      ["info", `tui-voice Desktop main ready: build=${build} liveSpeechProtocol=${protocol}`],
+    ])
+    assert.equal(t.children.length, 0)
+    assert.equal(t.connections.length, 0)
+    assert.equal(t.events.length, 0)
+  } finally {
+    t.cleanup()
+  }
+})
+
+test("Desktop main uses the injected build identifier", { skip: !sourceProbe }, () => {
+  const startupTrace = []
+  const t = fixture({ startupTrace, sourceBuild: "fixture-voice-build" })
+  try {
+    assert.deepEqual(startupTrace[1], [
+      "info", `tui-voice Desktop main ready: build=fixture-voice-build liveSpeechProtocol=${t.status().liveSpeechProtocol}`,
+    ])
+  } finally {
+    t.cleanup()
+  }
+})
+
+test("Desktop main does not log readiness if Voice registration fails", () => {
+  const startupTrace = []
+  assert.throws(() => fixture({ startupTrace, rejectVoiceRegistration: true }), /fixture Voice registration failed/)
+  assert.deepEqual(startupTrace, [])
+})
 
 const settleCapture = async () => { for (let count = 0; count < 10; count++) await Promise.resolve() }
 const dictationEvents = t => t.events.filter(([name]) => name === "dictation").map(([, event, window]) => ({...event, window}))
@@ -193,7 +277,8 @@ test("dictation lifecycle: late startup hands an accepted stop its original dead
     const clock = fakeClock()
     const t = fixture({clock, platform: ["registered-windows", "no-ack"].includes(proof) ? "win32" : "linux"})
     try {
-      await t.dictate("start", "turn-late")
+      // Plain dictation never claims Live.
+      assert.deepEqual({...await t.dictate("start", "turn-late")}, {ok: true, phase: "starting"})
       await settleCapture()
       const [child] = t.children
       clock.advance(40_000)
@@ -476,6 +561,339 @@ test("dictation lifecycle: abandon a registered capture ignores late terminal ou
   } finally { t.cleanup() }
 })
 
+const liveEvents = t => t.events.filter(([name]) => name === "live").map(([, event, window]) => ({...event, window}))
+
+test("live capture: conversation runs `listen` with a clamped silence and forwards only valid turn events", async () => {
+  const t = fixture({platform: "win32"})
+  try {
+    // The read-only capability the window checks before Live starts anything.
+    assert.equal(t.status().live, true)
+    assert.equal(t.status().liveSpeechProtocol, 2)
+    assert.equal(t.children.length, 0, "status reports capability without spawning a helper")
+    const started = await t.live("start", "live-1", 1, {silence: 99, threshold: -40, gain: 3, mic: "Focusrite"})
+    // The echo the window requires: a main without Live would omit it.
+    // (Copied into this realm: main runs in its own vm context.)
+    assert.deepEqual({...started}, {ok: true, phase: "starting", conversation: true})
+    await settleCapture()
+    const [child] = t.children
+    assert.deepEqual([...child.args], ["fixture/voice_helper.py", "listen", "--threshold", "-40", "--gain", "3",
+      "--silence", "5", "--fast-preview", "--mic", "Focusrite"])
+    child.line({event: "starting", control: "fake-descriptor"})
+    child.line({event: "listening", device: "Focusrite"})
+    child.line({event: "speech_start", turn_id: 1})
+    child.line({event: "partial", turn_id: 1, text: "what chan"})
+    child.line({event: "speech_end", turn_id: 1, reason: "silence"})
+    child.line({event: "turn", turn_id: 1, text: "What changed?"})
+    child.line({event: "partial", turn_id: 0, text: "invalid id"})
+    child.line({event: "turn", turn_id: 0, text: "invalid id"})
+    child.line({event: "turn", turn_id: "2", text: "string id"})
+    child.line({event: "partial", text: "not a live event"})
+    assert.deepEqual(liveEvents(t), [
+      {turnID: "live-1", event: "speech_start", turn_id: 1, window: 1},
+      {turnID: "live-1", event: "partial", turn_id: 1, text: "what chan", window: 1},
+      {turnID: "live-1", event: "speech_end", turn_id: 1, reason: "silence", window: 1},
+      {turnID: "live-1", event: "turn", turn_id: 1, text: "What changed?", window: 1},
+    ])
+    assert.deepEqual(phases(t), ["listening"])
+    assert.equal(t.status().listening, true)
+    // OFF drains: the helper's final turn after the stop is still forwarded,
+    // then its ok result ends the capture exactly once.
+    await t.live("stop", "live-1")
+    t.connections[0].emit("connect")
+    t.connections[0].emit("data", "stopped\n")
+    child.line({event: "turn", turn_id: 2, text: "last words"})
+    child.line({ok: true, turns: 2})
+    child.end()
+    assert.equal(liveEvents(t).at(-1).text, "last words")
+    assert.deepEqual(phases(t), ["listening", "ready"])
+    assert.equal(t.status().listening, false)
+  } finally { t.cleanup() }
+})
+
+test("live capture: manual dictation is unchanged and Live shares its single microphone reservation", async () => {
+  const t = fixture()
+  try {
+    await t.dictate("start", "manual")
+    await settleCapture()
+    assert.equal(t.children[0].args[1], "dictate")
+    assert.ok(!t.children[0].args.some(arg => ["--silence", "--partials", "--fast-preview"].includes(arg)))
+    t.children[0].line({event: "speech_start", turn_id: 1})
+    assert.deepEqual(liveEvents(t), [], "manual dictation never emits Live turns")
+    const refused = await t.live("start", "live-while-dictating")
+    assert.equal(refused.ok, false)
+    assert.match(refused.error, /already active/)
+    assert.equal(t.children.length, 1)
+  } finally { t.cleanup() }
+})
+
+test("live capture: cancel (abandon) kills the helper tree at once and ignores its late turns", async () => {
+  const t = fixture({platform: "win32"})
+  try {
+    await t.live("start", "live-cancel")
+    await settleCapture()
+    const [child] = t.children
+    child.line({event: "starting", control: "fake-descriptor"})
+    child.line({event: "listening"})
+    const result = await t.live("abandon", "live-cancel")
+    assert.equal(result.ok, true)
+    assert.deepEqual(t.kills, [String(child.pid)], "taskkill /T on the helper tree")
+    child.line({event: "turn", turn_id: 1, text: "too late"})
+    assert.deepEqual(liveEvents(t), [])
+    assert.equal(t.status().listening, false)
+    // The abandon is acknowledged, but the recorder is not gone yet: status
+    // keeps naming the turn, so a window cannot take the answer as "stopped".
+    assert.equal(t.status().captureTurn, "live-cancel")
+    t.killers[0].emit("close", 0)
+    child.end(1)
+    await settleCapture()
+    assert.equal(t.status().captureTurn, undefined, "cleared only once the capture closed")
+    // The reservation is free again only after the original child closed.
+    assert.equal((await t.live("start", "live-next")).ok, true)
+  } finally { t.cleanup() }
+})
+
+test("live capture: a crashed helper ends Live with its last stderr line as the error", async () => {
+  const t = fixture()
+  try {
+    await t.live("start", "live-crash")
+    await settleCapture()
+    const [child] = t.children
+    child.line({event: "starting"})
+    child.line({event: "listening"})
+    child.stderr.emit("data", "Traceback...\nRuntimeError: Live Voice needs the local ASR worker. Run: setup\n")
+    child.end(1)
+    const last = dictationEvents(t).at(-1)
+    assert.equal(last.phase, "error")
+    assert.match(last.detail, /Live Voice needs the local ASR worker/)
+    assert.equal(t.status().listening, false)
+  } finally { t.cleanup() }
+})
+
+// Real processes, no microphone. The recorder stand-in outlives its helper
+// exactly as ffmpeg would, so these tests tell a real cleanup from a lucky one.
+async function realCapture(mode, { python = false } = {}) {
+  const { spawn: nodeSpawn } = await import("node:child_process")
+  const { mkdtempSync, readFileSync: readText, rmSync, existsSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const dir = mkdtempSync(resolve(tmpdir(), "tui-voice-live-tree-"))
+  const pidFile = resolve(dir, "grandchild.pid")
+  const script = python ? "./fixtures/fake_listen_helper.py" : "./fixtures/fake_listen_helper.mjs"
+  const t = fixture({platform: process.platform === "win32" ? "win32" : "linux", realSpawn: {
+    spawn: nodeSpawn, pidFile, mode,
+    helper: fileURLToPath(new URL(script, import.meta.url)),
+  }})
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  await t.live("start", `live-${mode}`)
+  await settleCapture()
+  // "crash-early" reports the recorder only through a side file.
+  const known = mode === "crash-early" ? `${pidFile}.early` : pidFile
+  for (let i = 0; i < 100 && !existsSync(known); i++) await wait(50)
+  const grandchild = Number(readText(known, "utf8"))
+  // The run's unique temp folder name: it appears in the grandchild's command
+  // line as a whole argument (both fixtures pass it last) and has no characters
+  // a command line escapes. stopExact matches whole arguments only.
+  const token = basename(dir)
+  return {
+    t, grandchild, token, child: t.children[0], wait,
+    async cleanup() {
+      t.cleanup()
+      const result = grandchild ? await stopExact(grandchild, token) : "gone"
+      rmSync(dir, {recursive: true, force: true})
+      // Never signal an unproven process, but never hide one either: fail the test.
+      if (result === "unverified") throw new Error(`cleanup could not verify recorder stand-in ${grandchild}; nothing was signalled`)
+    },
+  }
+}
+const liveProcess = pid => { try { process.kill(pid, 0); return true } catch (error) { return error?.code === "EPERM" } }
+
+/**
+ * The Python 3 command (an argv prefix) for the real-process fixtures and
+ * cleanup, probed once and reused: `TUI_VOICE_PYTHON` if set, then `python` or
+ * the `py -3` launcher on Windows, `python3` or `python` elsewhere (INSTALL.md).
+ * Null when none runs Python 3; callers then refuse rather than guess.
+ */
+let probedPython
+function pythonCommand() {
+  if (probedPython !== undefined) return probedPython
+  const candidates = [
+    ...(process.env.TUI_VOICE_PYTHON ? [[process.env.TUI_VOICE_PYTHON]] : []),
+    ...(process.platform === "win32" ? [["python"], ["py", "-3"]] : [["python3"], ["python"]]),
+  ]
+  probedPython = null
+  for (const [exe, ...prefix] of candidates) {
+    const probe = nodeSpawnSync(exe, [...prefix, "-c", "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)"],
+      { windowsHide: true, stdio: "ignore", timeout: 15_000 })
+    if (probe.status === 0) { probedPython = [exe, ...prefix]; break }
+  }
+  return probedPython
+}
+
+/**
+ * Test cleanup for a real fixture process: never signal a bare PID. Once the
+ * fixture ends its PID can name an unrelated process, so `fixtures/stop_exact.py`
+ * pins one process (a Windows handle, a Linux pidfd), proves from its command
+ * line that it carries `token`, and only then ends it through that reference.
+ * An unprovable identity ("unverified") signals nothing. Returns the result.
+ */
+async function stopExact(pid, token) {
+  const python = pythonCommand()
+  // No supported interpreter: identity cannot be proved, so nothing is signalled.
+  if (!python) return "unverified"
+  const run = nodeSpawnSync(python[0], [...python.slice(1), fileURLToPath(new URL("./fixtures/stop_exact.py", import.meta.url)), String(pid), token], {
+    encoding: "utf8", windowsHide: true, timeout: 30_000,
+  })
+  try { return JSON.parse(run.stdout.trim().split("\n").at(-1)).result } catch { return "unverified" }
+}
+
+test("stopExact ends only its own fixture and leaves a process without the token alone (real processes)", async () => {
+  const { spawn: nodeSpawn } = await import("node:child_process")
+  const token = `voice-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const start = mark => nodeSpawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", mark], {stdio: "ignore", windowsHide: true})
+  const own = start(token)
+  const stranger = start(`${token}-other`)
+  const closed = child => new Promise(resolve => child.exitCode !== null || child.signalCode ? resolve() : child.once("exit", resolve))
+  try {
+    await new Promise(r => setTimeout(r, 300))
+    // The stranger's argument contains the token as a substring only: not a match.
+    assert.equal(await stopExact(stranger.pid, token), "gone", "a partial match is never treated as identity")
+    assert.equal(await stopExact(stranger.pid, `${token}-absent`), "gone", "a process without the token is never ended")
+    assert.equal(stranger.exitCode, null, "the stranger keeps running")
+    assert.equal(await stopExact(own.pid, token), "killed")
+    await closed(own)
+    assert.equal(await stopExact(own.pid, token), "gone", "an ended fixture is reported, not re-signalled")
+    // A process whose identity cannot be checked (Windows: the System process,
+    // which refuses to be opened) is reported as unverified, never as gone.
+    if (process.platform === "win32") assert.equal(await stopExact(4, token), "unverified")
+  } finally {
+    // Both are held as live ChildProcess objects here, so this is not a bare PID.
+    own.kill(); stranger.kill()
+  }
+})
+
+test("live capture: a helper that crashes never leaves its recorder running, and the test never cleans up for it (real processes)", async () => {
+  // Windows: a Python stand-in using the real `voice_helper.start_recorder`, so
+  // the OS job object ends the recorder. POSIX: main's group SIGKILL ends it.
+  const r = await realCapture("crash", { python: process.platform === "win32" })
+  try {
+    await r.child.closed
+    assert.ok(phases(r.t).includes("error"), "the crash is reported")
+    for (let i = 0; i < 80 && liveProcess(r.grandchild); i++) await r.wait(50)
+    assert.equal(liveProcess(r.grandchild), false, "the recorder ended with its crashed helper")
+    // Main frees the microphone only once it has seen the recorder gone.
+    let next
+    for (let i = 0; i < 30; i++) {
+      next = await r.t.live("start", `live-after-${i}`)
+      if (next.ok) break
+      await r.wait(100)
+    }
+    assert.equal(next.ok, true, "the microphone is free once the recorder is gone")
+  } finally { await r.cleanup() }
+})
+
+test("live capture: a helper that dies right after starting its recorder, before reporting it, still leaves nothing running (real processes)", async () => {
+  // The boundary the owner cannot see: no capture event ever arrives. Windows:
+  // the helper was contained before the recorder existed, so the OS job ends
+  // it. POSIX: main's group SIGKILL ends it. The test never kills it.
+  const r = await realCapture("crash-early", { python: process.platform === "win32" })
+  try {
+    await r.child.closed
+    for (let i = 0; i < 80 && liveProcess(r.grandchild); i++) await r.wait(50)
+    assert.equal(liveProcess(r.grandchild), false, "the unreported recorder ended with its helper")
+    let next
+    for (let i = 0; i < 30; i++) {
+      next = await r.t.live("start", `live-early-after-${i}`)
+      if (next.ok) break
+      await r.wait(100)
+    }
+    assert.equal(next.ok, true)
+  } finally { await r.cleanup() }
+})
+
+test("live capture: while a recorder outlives its helper the microphone stays reserved (real processes)",
+  {skip: process.platform !== "win32" && "the unbound-recorder case is Windows; POSIX ends the group itself"}, async () => {
+  // A stand-in with no job binding at all (the Node fixture): main must keep
+  // the reservation, refusing new captures, for as long as that recorder runs.
+  const r = await realCapture("crash")
+  try {
+    await r.child.closed
+    assert.ok(liveProcess(r.grandchild))
+    await r.wait(3300)
+    const refused = await r.t.live("start", "live-too-soon")
+    assert.equal(refused.ok, false, "no new capture while the old recorder runs")
+    assert.match(refused.error, /did not close/)
+    // The surviving recorder must be ended by cleanup through its verified identity.
+    assert.equal(await stopExact(r.grandchild, r.token), "killed", "cleanup ends the surviving recorder")
+  } finally { await r.cleanup() }
+})
+
+test("live capture: a recorder that ignores SIGTERM is still ended before the microphone is freed (real processes)",
+  {skip: process.platform === "win32" && "taskkill /F cannot be ignored; the stubborn case is POSIX"}, async () => {
+  const r = await realCapture("stubborn")
+  try {
+    for (let i = 0; i < 100 && phases(r.t).at(-1) !== "listening"; i++) await r.wait(20)
+    assert.equal((await r.t.live("abandon", "live-stubborn")).ok, true)
+    await r.child.closed
+    for (let i = 0; i < 60 && liveProcess(r.grandchild); i++) await r.wait(50)
+    assert.equal(liveProcess(r.grandchild), false, "SIGTERM was ignored, the group SIGKILL ended it")
+    assert.equal((await r.t.live("start", "live-after-stubborn")).ok, true)
+  } finally { await r.cleanup() }
+})
+
+// Windows: main's `taskkill /PID <pid> /T /F`. POSIX (Linux, WSL, macOS): main
+// spawns the helper as a process-group leader and signals the whole group.
+test("live capture: abandon really ends the helper's whole process tree (real processes, no microphone)", async () => {
+  const { spawn: nodeSpawn } = await import("node:child_process")
+  const { mkdtempSync, readFileSync: readText, rmSync, existsSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const dir = mkdtempSync(resolve(tmpdir(), "tui-voice-live-tree-"))
+  const pidFile = resolve(dir, "grandchild.pid")
+  const alive = liveProcess
+  const t = fixture({platform: process.platform === "win32" ? "win32" : "linux", realSpawn: {
+    spawn: nodeSpawn, pidFile, helper: fileURLToPath(new URL("./fixtures/fake_listen_helper.mjs", import.meta.url)),
+  }})
+  let grandchild
+  try {
+    await t.live("start", "live-tree")
+    await settleCapture()
+    const [child] = t.children
+    for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise(r => setTimeout(r, 50))
+    grandchild = Number(readText(pidFile, "utf8"))
+    assert.ok(alive(child.pid) && alive(grandchild), "helper and its grandchild are running")
+    for (let i = 0; i < 100 && phases(t).at(-1) !== "listening"; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(phases(t).at(-1), "listening")
+    assert.equal((await t.live("abandon", "live-tree")).ok, true)
+    await new Promise(resolve => child.once("close", resolve))
+    for (let i = 0; i < 100 && alive(grandchild); i++) await new Promise(r => setTimeout(r, 50))
+    assert.equal(alive(child.pid), false, "helper exited")
+    assert.equal(alive(grandchild), false, "no orphaned grandchild")
+    assert.equal(t.status().listening, false)
+  } finally {
+    t.cleanup()
+    // Never a bare PID: end the grandchild only once it is proven to be this run's.
+    const result = grandchild ? await stopExact(grandchild, basename(dir)) : "gone"
+    rmSync(dir, {recursive: true, force: true})
+    if (result === "unverified") throw new Error(`cleanup could not verify grandchild ${grandchild}; nothing was signalled`)
+  }
+})
+
+test("live capture: closing the window ends Live silently and kills the helper tree", async () => {
+  const t = fixture({platform: "win32"})
+  try {
+    await t.live("start", "live-close", 2)
+    await settleCapture()
+    const [child] = t.children
+    child.line({event: "starting", control: "fake-descriptor"})
+    child.line({event: "listening"})
+    t.closeWindow({id: 2})
+    assert.deepEqual(t.kills, [String(child.pid)])
+    child.line({event: "turn", turn_id: 1, text: "after close"})
+    assert.deepEqual(liveEvents(t), [], "a closed window receives no Live turns")
+    assert.equal(t.status().listening, false)
+    t.killers[0].emit("close", 0)
+    child.end(1)
+  } finally { t.cleanup() }
+})
+
 test("dictation lifecycle: source renderer deadlines and stale RPCs are scoped to the exact turn", {skip: !sourceProbe}, async () => {
   const source = readFileSync(new URL("../src/gui_renderer.tsx", import.meta.url), "utf8")
   const {createStallGuard} = await import("../src/stall_guard.ts")
@@ -574,14 +992,23 @@ test("replacement waits for exit, skips superseded auditions and carries UTF-8 +
   await Promise.resolve()
   assert.equal(first.stopRequested, true)
   assert.equal(t.children.length, 1)
+  // 2026-12-04: a request replaced in the same window is ended exactly once by
+  // the supersede itself (Live waits for every phrase's terminal event); the
+  // replaced player's own late result must not add a second one.
+  const firstReady = () => t.events.filter(([, event]) => event.requestID === "first" && event.phase === "ready").length
+  assert.equal(firstReady(), 1)
   first.line({ ok: true })
-  assert.ok(!t.events.some(([, event]) => event.requestID === "first" && event.phase === "ready"))
+  assert.equal(firstReady(), 1)
   first.end()
   await Promise.all([second, latest])
   assert.equal(t.children.length, 2)
-  assert.equal(t.children[1].text, "こんにちは")
+  assert.equal(t.children[1].text, "ã“ã‚“ã«ã¡ã¯")
   assert.deepEqual(Array.from(t.children[1].args.slice(-2)), ["--start-chunk", "2"])
   t.children[1].line({ event: "playing", chunk: 2 })
+  assert.equal(t.events.at(-1)[1].chunk, 2)
+  // The chunk finished: the window re-arms its no-progress bound on this too.
+  t.children[1].line({ event: "played", chunk: 2 })
+  assert.equal(t.events.at(-1)[1].phase, "played")
   assert.equal(t.events.at(-1)[1].chunk, 2)
   t.stop("first")
   t.stop("latest", 2)
@@ -602,6 +1029,64 @@ test("stopping a preview while its helper path resolves never starts a player", 
   await pending
   assert.equal(t.children.length, 0)
   t.cleanup()
+})
+
+test("speech progress relays a valid duration and completion to the owning window, not bad durations", async () => {
+  const t = fixture()
+  try {
+    await t.speak("duration", 2)
+    const player = t.children[0]
+    player.line({ event: "playing", chunk: 0, seconds: 105.125 })
+    assert.equal(t.events.at(-1)[0], "speech")
+    assert.equal(t.events.at(-1)[2], 2)
+    assert.equal(t.events.at(-1)[1].requestID, "duration")
+    assert.equal(t.events.at(-1)[1].sessionID, "session-2")
+    assert.equal(t.events.at(-1)[1].phase, "playing")
+    assert.equal(t.events.at(-1)[1].seconds, 105.125)
+    player.line({ event: "played", chunk: 0, seconds: 105.125 })
+    assert.equal(t.events.at(-1)[1].phase, "played")
+    assert.equal(t.events.at(-1)[1].chunk, 0)
+    assert.equal(t.events.at(-1)[1].seconds, undefined)
+
+    for (const [index, seconds] of [0, -1, "105", 300.001, 1e30, null].entries()) {
+      player.line({ event: "playing", chunk: index + 1, seconds })
+      assert.equal(t.events.at(-1)[1].chunk, index + 1)
+      assert.equal(t.events.at(-1)[1].seconds, undefined)
+    }
+    player.stdout.emit("data", '{"event":"playing","chunk":7,"seconds":1e999}\n')
+    assert.equal(t.events.at(-1)[1].chunk, 7)
+    assert.equal(t.events.at(-1)[1].seconds, undefined)
+    player.line({ event: "playing", chunk: -1, seconds: 4 })
+    assert.equal(t.events.at(-1)[1].chunk, 7)
+    player.end()
+  } finally {
+    t.cleanup()
+  }
+})
+
+test("Desktop Live sends validated sentence boundaries to the helper argv and stdin", async () => {
+  const t = fixture()
+  try {
+    const phrases = ["First sentence.", "Second sentence."]
+    const text = phrases.join(" ")
+    assert.equal((await t.speakBatch("batch", text, phrases)).ok, true)
+    const player = t.children[0]
+    assert.ok(player.args.includes("--stdin-phrases"))
+    assert.ok(!player.args.includes("--stdin"))
+    assert.deepEqual(JSON.parse(player.text), phrases)
+    for (const bad of [[], ["", "Second sentence."], ["A", "wrong"], ["A", "B".repeat(700)]]) {
+      assert.equal((await t.speakBatch("invalid", text, bad)).ok, false)
+    }
+    assert.equal(t.children.length, 1)
+    assert.equal(player.stopRequested, undefined, "an invalid batch does not stop current speech")
+    player.end()
+    assert.equal((await t.speak("ordinary")).ok, true)
+    assert.ok(t.children[1].args.includes("--stdin"))
+    assert.ok(!t.children[1].args.includes("--stdin-phrases"))
+    t.children[1].end()
+  } finally {
+    t.cleanup()
+  }
 })
 
 test("window close stops only the owned job and replacement notifies the old window", async () => {

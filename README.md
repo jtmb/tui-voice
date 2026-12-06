@@ -111,8 +111,19 @@ You decide.         ──▶   edit, send, or just listen
   while it is On may a finalized spoken turn be submitted. Its conversation model
   can be local or the cloud model you already use in OpenCode; the Live tab and
   the start notice say when it is remote.
-- **Works during a reply.** Keep talking while the assistant is thinking — the
-  transcript is held and placed when the message box returns.
+- **Talk to your agent, hands-free.** Turn on Live Conversation (`Ctrl+Alt+L`,
+  the Voice pill or the Live tab) in the TUI or the Desktop app. You speak; the
+  chat where you started Live answers with its own agent and model. A local
+  voice reads a short summary, skipping code and tables. Speaking stops the
+  playback, not the agent's work. In Desktop you can look at another chat
+  in the same window while the original tab stays open. There, Live shows
+  status and offers **Return to chat** and **Turn Live off**.
+- **Works during a reply.** Manual dictation waits for the message box and
+  never sends. On Desktop, the Voice footer beside the message box shows your
+  latest recognized words without editing the draft. Once the turn finishes
+  normally, it appears in OpenCode's own message queue if a reply is still
+  running, then enters the chat as one message. In the TUI, Live holds the
+  finished turn until the reply ends.
 - **One tiny panel.** Mic and speaker live together in the footer, out of the way
   until you need them.
 - **Yours, in every project.** Install globally once for your OpenCode user.

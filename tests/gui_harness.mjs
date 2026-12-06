@@ -13,6 +13,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { LIVE_SPEECH_PROTOCOL } from "../src/speech_progress.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const projectRoot = resolve(here, "..")
@@ -347,11 +348,19 @@ function createVoiceStub(calls, events, options) {
     async dictation(input) {
       assert.ok(input.turnID && input.turnID !== input.sessionID, "dictation IPC uses a turn ID separate from routing")
       record("dictation", input)
-      return options.dictation ? options.dictation(input) : {ok: true, phase: "starting"}
+      const result = await (options.dictation ? options.dictation(input) : {ok: true, phase: "starting"})
+      // A current main echoes a Live start (`conversation: true`); pass
+      // `outdatedMain: true` to simulate a main loaded before Live existed.
+      return input.action === "start" && input.conversation && result?.ok && result.conversation === undefined && !options.outdatedMain
+        ? {...result, conversation: true}
+        : result
     },
     async speak(input) { record("speak", input); return { ok: true } },
     async stopSpeech(input) { record("stopSpeech", input); return { ok: true } },
-    async status() { record("status"); return { listening: false, speaking: false } },
+    // A current main reports the Live capability; `outdatedMain` omits it.
+    async status() { record("status"); return { listening: false, speaking: false,
+      ...(options.outdatedMain ? {} : { live: true,
+        liveSpeechProtocol: options.oldLiveSpeech ? LIVE_SPEECH_PROTOCOL - 1 : LIVE_SPEECH_PROTOCOL }) } },
     async clones() { record("clones"); return { models: true, clones: [] } },
     async stopClone(input) { record("stopClone", input); return { ok: true } },
     async setupClones(input) { record("setupClones", input); return { ok: true } },
@@ -439,6 +448,7 @@ function createKeybindStub(calls, options) {
  * @param {(input: any) => any} [options.writeReadAloud] Stub `ReadAloudSync.write` reply.
  * @param {boolean} [options.confirm] Answer for `ctx.dialogs.confirm` (default false).
  * @param {string[]} [options.effective] Extra effective keybind parts by command id.
+ * @param {boolean} [options.openSessionList] Expose the reactive list of sessions in open tabs.
  */
 export function createHarness(options = {}) {
   const window = installDom(options.theme ?? "light")
@@ -466,6 +476,7 @@ export function createHarness(options = {}) {
   const readAloud = createReadAloudStub(calls, events.readAloud, options)
   const keybinds = createKeybindStub(calls, options)
   const [currentSession, setCurrentSession] = solid.createSignal(undefined)
+  const [openSessions, setOpenSessions] = solid.createSignal([])
   const ui = createUi()
   if (options.legacySettings) {
     delete ui.SettingsLayout
@@ -551,7 +562,10 @@ export function createHarness(options = {}) {
     options: {},
     signal: controller.signal,
     stores: { prefs },
-    sessions: { current: currentSession },
+    sessions: {
+      current: currentSession,
+      ...(options.openSessionList ? { list: openSessions } : {}),
+    },
     screen: { current: () => undefined },
     desktop: undefined,
     ui,
@@ -634,6 +648,10 @@ export function createHarness(options = {}) {
   const commands = {}
   let pill
   let dispose = () => {}
+  function showPill(input) {
+    const registration = typeof pillGetter === "function" ? pillGetter() : pillGetter
+    return typeof registration?.show === "function" ? registration.show(input) : registration
+  }
 
   // Evaluate the shipped CJS bundle in this realm, with the host modules
   // replaced. Reading the real file (and running the real setup) is the point.
@@ -669,9 +687,10 @@ export function createHarness(options = {}) {
       }
     })
     solid.createEffect(() => {
-      if (!pillGetter) return
-      const registration = typeof pillGetter === "function" ? pillGetter() : pillGetter
-      pill = typeof registration?.show === "function" ? registration.show() : registration
+      pill = showPill({
+        get session() { return currentSession() },
+        get screen() { return ctx.screen.current() },
+      })
     })
   })
   dispose = () => {
@@ -703,12 +722,17 @@ export function createHarness(options = {}) {
     registrations,
     commands,
     setCurrentSession,
+    setOpenSessions,
+    batch: solid.batch,
     mountSlot(at, container) {
       const slot = registrations.slots.find(value => value.at === at)
       if (!slot) throw new Error(`missing slot: ${at}`)
       return solidWeb.render(() => slot.render({}), container)
     },
     get pill() { return pill },
+    pillFor(session) {
+      return showPill({ session, screen: ctx.screen.current() })
+    },
     get settingsPage() { return activeSettings?.container.firstElementChild ?? null },
     get confirmAnswer() { return confirmationAnswer },
     set confirmAnswer(value) { confirmationAnswer = value },

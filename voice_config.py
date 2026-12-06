@@ -90,7 +90,10 @@ def load(environ=None):
     global _PROBLEM
     path = config_path(environ)
     try:
-        text = path.read_text(encoding="utf-8")
+        # utf-8-sig: a file saved with a byte-order mark (Windows PowerShell 5,
+        # older Notepad) must not fall back to defaults, which would silently
+        # drop the configured microphone and stack paths.
+        text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         _PROBLEM = None
         return {}

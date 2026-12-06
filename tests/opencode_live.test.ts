@@ -1,6 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-import {createOpenCodeLiveAdapter, liveEndpoint} from "../opencode_live.ts"
+import {createOpenCodeLiveAdapter, liveEndpoint, liveMessageID} from "../opencode_live.ts"
 
 function fixture() {
   let route: any = {type: "session", sessionID: "chat-a"}
@@ -14,6 +14,8 @@ function fixture() {
     variants: [{id: "fast", settings: {temperature: 0.2}}],
   }
   const calls: any[] = []
+  // Messages still pending in the chat's inbox (not yet delivered).
+  const pending: any[] = []
   const listeners = new Map<string, (event: any) => void>()
   const context = {
     ui: {router: {current: () => route}, model: {current: () => selection}},
@@ -28,8 +30,17 @@ function fixture() {
       session: {
         get: async ({sessionID}: any) => { assert.equal(sessionID, "chat-a"); return getSession() },
         switchModel: async (input: any) => { calls.push(["model", input]); session.model = input.model },
-        prompt: async (input: any) => { calls.push(["prompt", input]); return {id: "user-1", sessionID: input.sessionID} },
+        prompt: async (input: any) => { calls.push(["prompt", input]); return {id: input.id ?? "user-1", sessionID: input.sessionID} },
         interrupt: async (input: any) => { calls.push(["interrupt", input]); return {interrupted: running} },
+        inbox: {
+          list: async (input: any) => { calls.push(["inbox.list", input]); return pending.slice() },
+          cancel: async (input: any) => {
+            calls.push(["inbox.cancel", input])
+            const index = pending.findIndex(item => item.id === input.inboxID)
+            if (index < 0) throw new Error("not pending")
+            pending.splice(index, 1)
+          },
+        },
       },
       provider: {get: async (input: any) => {
         assert.deepEqual(input, {providerID: "local", location: {directory: "/project"}})
@@ -42,7 +53,7 @@ function fixture() {
     },
   }
   return {
-    context, session, provider, definition, calls, listeners,
+    context, session, provider, definition, calls, listeners, pending,
     adapter: createOpenCodeLiveAdapter(context),
     route: (value: any) => { route = value },
     select: (value: any) => { selection = value },
@@ -64,8 +75,145 @@ test("live turn uses the selected catalog model in the existing OpenCode chat", 
   assert.deepEqual(await f.adapter.prompt(snapshot, "  Explain this function.  "), {id: "user-1", sessionID: "chat-a"})
   assert.deepEqual(f.calls, [
     ["model", {sessionID: "chat-a", model: {id: "chat-model", providerID: "local", variant: "fast"}}],
-    ["prompt", {sessionID: "chat-a", text: "Explain this function.", delivery: "steer", resume: true}],
+    ["prompt", {sessionID: "chat-a", text: "Explain this function.", delivery: "queue", resume: true}],
   ])
+})
+
+test("a spoken turn is never a steer: it is queued whatever the chat's state reads", async () => {
+  for (const [label, prepare] of [
+    ["idle", (_f: any) => {}],
+    ["running", (f: any) => f.running(true)],
+    ["unreadable", (f: any) => { (f.context.data.session as any).status = () => "unknown" }],
+  ] as const) {
+    const f = fixture()
+    f.session.model = {id: "chat-model", providerID: "local"}
+    const snapshot = await f.adapter.snapshot()
+    prepare(f)
+    await f.adapter.prompt(snapshot, "Next question")
+    const sent = f.calls.find(call => call[0] === "prompt")
+    assert.equal(sent?.[1].delivery, "queue", label)
+    assert.equal(sent?.[1].resume, true, label)
+  }
+})
+
+test("busy reports the chat's execution state and keeps an unreadable status distinct from idle", async () => {
+  const f = fixture()
+  assert.equal(f.adapter.busy("chat-a"), false)
+  f.running(true)
+  assert.equal(f.adapter.busy("chat-a"), true)
+  f.context.data.session.status = () => { throw new Error("no status") }
+  assert.equal(f.adapter.busy("chat-a"), undefined, "unreadable is not idle")
+  ;(f.context.data.session as any).status = () => "unknown"
+  assert.equal(f.adapter.busy("chat-a"), undefined, "an unrecognised state is not idle")
+})
+
+test("cancelPending removes only Live's own pending message by its id", async () => {
+  const f = fixture()
+  f.pending.push({id: "typed", type: "user", payload: {text: "Stop"}})
+  f.pending.push({id: "msg_own", type: "user", payload: {text: "Stop"}})
+  assert.equal(await f.adapter.cancelPending("chat-a", "msg_own"), "cancelled")
+  assert.deepEqual(f.pending.map(item => item.id), ["typed"], "the typed message with the same words stays")
+  assert.deepEqual(f.calls.filter(call => call[0] === "inbox.cancel"), [["inbox.cancel", {sessionID: "chat-a", inboxID: "msg_own"}]])
+  assert.equal(f.calls.some(call => call[0] === "interrupt"), false)
+})
+
+test("a lost acknowledgement never makes Live cancel a typed message with the same words", async () => {
+  const f = fixture()
+  // Live's request never arrived; the user typed "Stop" at the same moment.
+  f.pending.push({id: "typed", type: "user", payload: {text: "Stop"}})
+  assert.equal(await f.adapter.cancelPending("chat-a", "msg_own"), "gone")
+  assert.deepEqual(f.pending.map(item => item.id), ["typed"], "the user's message was not touched")
+})
+
+test("cancelPending reports unknown when the inbox cannot be read or does not exist", async () => {
+  const none = fixture()
+  delete (none.context.client.session as any).inbox
+  assert.equal(await none.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  const odd = fixture()
+  ;(odd.context.client.session as any).inbox.cancel = async () => { throw new Error("not pending") }
+  ;(odd.context.client.session as any).inbox.list = async () => ({unexpected: true})
+  assert.equal(await odd.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+})
+
+test("cancelPending re-reads when the cancel fails, and rethrows when the message is still pending", async () => {
+  const raced = fixture()
+  ;(raced.context.client.session as any).inbox.cancel = async () => { throw new Error("already delivered") }
+  assert.equal(await raced.adapter.cancelPending("chat-a", "msg_own"), "gone")
+  const stuck = fixture()
+  stuck.pending.push({id: "msg_own", type: "user", payload: {text: "x"}})
+  ;(stuck.context.client.session as any).inbox.cancel = async () => { throw new Error("server error") }
+  await assert.rejects(() => stuck.adapter.cancelPending("chat-a", "msg_own"), /server error/)
+})
+
+test("an acknowledgement for a different message id is refused, never adopted", async () => {
+  const f = fixture()
+  f.session.model = {id: "chat-model", providerID: "local"}
+  const snapshot = await f.adapter.snapshot()
+  f.context.client.session.prompt = async (input: any) => ({id: "someone-elses-message", sessionID: input.sessionID})
+  await assert.rejects(() => f.adapter.prompt(snapshot, "Mine", {id: "msg_own"}), {code: "admission-uncertain"})
+  // Without an id of its own (a host that cannot take one), the acknowledgement is taken as before.
+  assert.deepEqual(await f.adapter.prompt(snapshot, "Plain"), {id: "someone-elses-message", sessionID: "chat-a"})
+})
+
+test("isPending reads Live's own message in the inbox and never changes it", async () => {
+  const f = fixture()
+  f.pending.push({id: "typed", type: "user", payload: {text: "x"}})
+  assert.equal(await f.adapter.isPending("chat-a", "msg_own"), false)
+  f.pending.push({id: "msg_own", type: "user", payload: {text: "x"}})
+  assert.equal(await f.adapter.isPending("chat-a", "msg_own"), true)
+  ;(f.context.client.session as any).inbox.list = async () => ({unexpected: true})
+  assert.equal(await f.adapter.isPending("chat-a", "msg_own"), undefined)
+  ;(f.context.client.session as any).inbox.list = async () => { throw new Error("offline") }
+  assert.equal(await f.adapter.isPending("chat-a", "msg_own"), undefined)
+  delete (f.context.client.session as any).inbox
+  assert.equal(await f.adapter.isPending("chat-a", "msg_own"), undefined)
+  assert.equal(f.calls.some(call => call[0] === "inbox.cancel"), false)
+})
+
+test("liveMessageID makes unique ids in the server's own format", () => {
+  const ids = Array.from({length: 2000}, () => liveMessageID())
+  assert.equal(new Set(ids).size, ids.length, "unique even within one millisecond")
+  for (const id of ids) assert.match(id, /^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/)
+  const earlier = liveMessageID(1_700_000_000_000)
+  const later = liveMessageID(1_700_000_000_001)
+  assert.ok(later > earlier, "ids sort by time, like the server's")
+  // Within one millisecond the counter keeps them ordered, whatever the random tail.
+  for (let pair = 0; pair < 25; pair++) {
+    const now = 1_700_000_100_000 + pair
+    const first = liveMessageID(now)
+    const second = liveMessageID(now)
+    assert.ok(second > first, `ids made in the same millisecond still sort in order (pair ${pair})`)
+  }
+})
+
+test("the prompt carries the id Live minted, and the adapter exposes no interrupt", async () => {
+  const f = fixture()
+  f.session.model = {id: "chat-model", providerID: "local"}
+  const snapshot = await f.adapter.snapshot()
+  await f.adapter.prompt(snapshot, "With an id", {id: "msg_own"})
+  const sent = f.calls.find(call => call[0] === "prompt")
+  assert.equal(sent?.[1].id, "msg_own")
+  assert.equal(sent?.[1].delivery, "queue")
+  await f.adapter.prompt(snapshot, "Without an id")
+  assert.equal("id" in f.calls.filter(call => call[0] === "prompt")[1][1], false)
+  assert.equal("interrupt" in f.adapter, false, "Live never interrupts the chat: that is the chat's Stop control")
+})
+
+test("subscribe reports the server's inbox delivery and cancellation for a message", async () => {
+  const f = fixture()
+  const got: any[] = []
+  const stop = f.adapter.subscribe("chat-a", {
+    onInboxDelivered: event => got.push(["delivered", event]),
+    onInboxCancelled: event => got.push(["cancelled", event]),
+  })
+  f.emit("session.inbox.delivered", {sessionID: "chat-a", inboxID: "msg_a"}, {id: "e1", durable: {seq: 7}})
+  f.emit("session.inbox.cancelled", {sessionID: "chat-a", inboxID: "msg_b"}, {id: "e2", durable: {seq: 8}})
+  f.emit("session.inbox.delivered", {sessionID: "other", inboxID: "msg_c"}, {id: "e3", durable: {seq: 9}})
+  assert.deepEqual(got, [
+    ["delivered", {sessionID: "chat-a", eventID: "e1", sequence: 7, inboxID: "msg_a"}],
+    ["cancelled", {sessionID: "chat-a", eventID: "e2", sequence: 8, inboxID: "msg_b"}],
+  ])
+  stop()
 })
 
 test("endpoint classification uses effective model and variant settings and allows a cloud model", async () => {
@@ -123,7 +271,7 @@ test("a cloud model snapshot and prompt work without changing the endpoint or ba
   assert.equal(snapshot.baseURL, "https://api.example.com/v1")
   assert.deepEqual(await f.adapter.prompt(snapshot, "Cloud turn"), {id: "user-1", sessionID: "chat-a"})
   assert.deepEqual(f.calls.filter(([kind]) => kind === "prompt"), [
-    ["prompt", {sessionID: "chat-a", text: "Cloud turn", delivery: "steer", resume: true}],
+    ["prompt", {sessionID: "chat-a", text: "Cloud turn", delivery: "queue", resume: true}],
   ])
 })
 
@@ -223,20 +371,8 @@ test("stopping during preflight prevents admission even when the host ignores th
   assert.deepEqual(f.calls, [])
 })
 
-test("interruption targets the owned chat after navigation and reports idle as a no-op", async () => {
-  const f = fixture()
-  f.running(true)
-  f.route({type: "session", sessionID: "chat-b"})
-  assert.equal(await f.adapter.interrupt("chat-a"), true)
-  f.running(false)
-  assert.equal(await f.adapter.interrupt("chat-a"), false)
-  assert.deepEqual(f.calls, [
-    ["interrupt", {sessionID: "chat-a", resume: false}],
-    ["interrupt", {sessionID: "chat-a", resume: false}],
-  ])
-})
 
-test("OFF after prompt dispatch preserves the admission acknowledgement for scoped interruption", async () => {
+test("OFF after prompt dispatch preserves the admission acknowledgement", async () => {
   const f = fixture()
   const snapshot = await f.adapter.snapshot()
   const controller = new AbortController()

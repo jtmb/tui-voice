@@ -15,6 +15,22 @@ export type HostProcess = {
   readonly platform?: NodeJS.Platform
   readonly pid?: number
   readonly getuid?: () => number
+  readonly kill?: (pid: number, signal?: string | number) => boolean
+}
+
+/**
+ * POSIX only: signal a whole process group (the leader's pid, negated). False
+ * where there is no process object or the group cannot be signalled, so the
+ * caller can fall back to signalling the child alone.
+ */
+export function hostKillGroup(pid: number, signal: string): boolean {
+  const kill = hostProcess()?.kill
+  if (typeof kill !== "function" || !Number.isInteger(pid) || pid <= 0) return false
+  try {
+    return kill.call(hostProcess(), -pid, signal) !== false
+  } catch {
+    return false
+  }
 }
 
 export type HostNavigator = {
@@ -27,6 +43,24 @@ export type HostNavigator = {
 export function hostProcess(): HostProcess | undefined {
   const value = (globalThis as {process?: unknown}).process
   return typeof value === "object" && value !== null ? value as HostProcess : undefined
+}
+
+/**
+ * Whether a process (or, with `group`, any member of a POSIX process group)
+ * still exists: signal 0 probes without delivering anything. False where there
+ * is no process object, so callers treat "unknown" like "gone" only where they
+ * have no better evidence.
+ */
+export function hostAlive(pid: number, group = false): boolean {
+  const kill = hostProcess()?.kill
+  if (typeof kill !== "function" || !Number.isInteger(pid) || pid <= 0) return false
+  try {
+    kill.call(hostProcess(), group ? -pid : pid, 0)
+    return true
+  } catch (error) {
+    // EPERM: it exists but belongs to someone else.
+    return (error as {code?: string})?.code === "EPERM"
+  }
 }
 
 /** Node's environment, or an empty record in a renderer. */

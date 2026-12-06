@@ -169,12 +169,15 @@ test("moving controls into tabs did not rename a store key", () => {
   assert.match(tuiSource, /cycleNumber\("gain"/)
 })
 
-test("the composer pill rows are untouched", () => {
+test("the composer pill rows: dictation first, then Live (2026-12-04), then the existing rows unchanged", () => {
   const start = guiSource.indexOf("rows: [")
   const end = guiSource.indexOf("],", start)
   assert.ok(start >= 0 && end > start)
   const rows = guiSource.slice(start, end)
   const ids = [...rows.matchAll(/id: "([^"]+)"/g)].map(match => match[1])
-  assert.deepEqual(ids, ["dictate", "read", "auto", "settings"])
+  assert.deepEqual(ids, ["dictate", "live", "live-mute", "read", "auto", "settings"])
   assert.match(rows, /label: "Voice settings"/)
+  // The Live mute row exists only while Live is on, and never writes read-aloud.
+  assert.match(rows, /\.\.\.\(live \? \[\{\s+id: "live-mute"/)
+  assert.match(rows, /run: \(\) => setLiveMuted\(!liveMuted\(\)\)/)
 })

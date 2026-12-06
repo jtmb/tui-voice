@@ -117,6 +117,15 @@ class ConfigFileTests(unittest.TestCase):
             self.assertEqual(voice_config.service(), Path("/from/env"))
             self.assertEqual(voice_config.voice(), Path("/from/file/voice"))
 
+    def test_a_byte_order_mark_keeps_the_configured_microphone(self):
+        # Windows PowerShell 5 writes UTF-8 with a BOM. Falling back to the
+        # defaults would silently capture from the default microphone instead.
+        self.path.write_bytes(
+            b"\xef\xbb\xbf" + json.dumps({"mic": "Fixture Microphone"}).encode("utf-8")
+        )
+        self.assertEqual(voice_config.audio("mic"), "Fixture Microphone")
+        self.assertIsNone(voice_config.problem())
+
     def test_broken_json_is_reported_and_ignored(self):
         self.path.write_text("{not json", encoding="utf-8")
         self.assertEqual(

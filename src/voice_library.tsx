@@ -34,6 +34,11 @@ import {
   keybindStoreNotice,
 } from "./keybind_ui"
 
+import { liveDestinationDetail, liveDestinationLabel, type LiveDestination } from "./live_destination"
+
+/** End-of-turn silence choices for Live, in seconds. */
+export const LIVE_SILENCE_CHOICES = ["0.5", "0.8", "1.2", "2"] as const
+
 /** A cloned voice as main reports it from clones.json. */
 export type CloneInfo = { id: string; name: string; base: string; seconds: number }
 
@@ -56,6 +61,19 @@ type Props = {
   readAloud: () => boolean
   /** Explicit target state from the switch; a same-state call is a no-op. */
   onSetReadAloud: (next: boolean) => void
+  /** Live conversation: On while starting, running or finishing a stop. Never stored; always starts Off. */
+  liveOn?: () => boolean
+  /** What Live is doing now, as the pill shows it. */
+  livePhase?: () => string
+  onSetLive?: (next: boolean) => void
+  /** Live's own reply sound; separate from read-aloud. */
+  liveMuted?: () => boolean
+  onSetLiveMuted?: (next: boolean) => void
+  /** End-of-turn silence in seconds. */
+  liveSilence?: () => number
+  onSetLiveSilence?: (seconds: number) => void
+  /** The selected model's destination once Live has checked it. */
+  liveDestination?: () => LiveDestination | null
   /** Shared voice shortcuts from keybinds.json, already normalized by the store. */
   keybinds: () => VoiceBindOverrides
   /** "ok", "missing", "malformed" or "incompatible"; a bad file falls back to defaults. */
@@ -656,21 +674,63 @@ export function VoiceLibrary(props: Props) {
         </Show>
 
         <Show when={tab() === "live"}>
-          <Section
-            title="Live conversation"
-            hint="Optional hands-free chat with the model you already selected. It is Off until you turn it on, and speech stays local."
-          >
+          <SettingsSection title="Live conversation">
             <div style={body}>
-              Live conversation runs in the OpenCode TUI: press Ctrl+Alt+L or use the Voice settings there.
-              It listens continuously while On, sends each completed spoken turn to your selected model, and
-              speaks the reply. Turning it off, changing mode or switching chats stops stale capture and
-              playback and keeps unsubmitted words in that chat's draft.
+              Live listens in the chat where you turn it on. The Voice control shows a read-only preview
+              beside the message box. After your pause, OpenCode accepts the finished message, even while
+              the last reply is still running. It appears in the chat's queue until the model can take it.
+              Live reads replies aloud as a short summary. Speaking stops the audio, not the work.
+              Live starts Off.
             </div>
+            <SettingsRow
+              title="Live conversation"
+              description={props.liveOn?.() ? props.livePhase?.() ?? "On" : "Off. Turn it on here, from the Voice pill, or with Ctrl+Alt+L."}
+            >
+              <ctx.ui.Switch
+                checked={props.liveOn?.() ?? false}
+                onChange={checked => props.onSetLive?.(checked)}
+                label="Live conversation"
+                hideLabel
+              />
+            </SettingsRow>
+            <SettingsRow
+              title="Where your words go"
+              description={liveDestinationDetail(props.liveDestination?.() ?? null)}
+            >
+              <span style={{ ...body, color: props.liveDestination?.()?.cloud ? danger : muted }}>
+                {liveDestinationLabel(props.liveDestination?.() ?? null)}
+              </span>
+            </SettingsRow>
+            <SettingsRow
+              title="Speak Live replies"
+              description="Live's own reply sound. Turning it off keeps Live listening and sending; read-aloud is a separate setting."
+            >
+              <ctx.ui.Switch
+                checked={!(props.liveMuted?.() ?? false)}
+                onChange={checked => props.onSetLiveMuted?.(!checked)}
+                label="Speak Live replies"
+                hideLabel
+              />
+            </SettingsRow>
+            <SettingsRow
+              title="Pause before sending"
+              description="How long you stay quiet before Live submits your finished words to this chat."
+            >
+              <ctx.ui.Select
+                label="Pause before sending"
+                options={LIVE_SILENCE_CHOICES.map(value => ({ value, label: `${value} seconds` }))}
+                value={String(props.liveSilence?.() ?? 0.8)}
+                onChange={(value: string) => props.onSetLiveSilence?.(Number(value))}
+              />
+            </SettingsRow>
             <div style={{ ...body, color: faint }}>
-              This window loads no Live code, so nothing here listens to the microphone. Ordinary read-aloud
-              below is a separate setting and Live's mute never changes it.
+              Microphone audio, Whisper recognition and Kokoro speech stay on this machine. Only your finished
+              spoken turns and the model's replies go to the selected model, which can be a cloud model.
+              Turning Live off stops listening and withdraws its messages that are still waiting, not replies
+              or tools that already started. Known unsent words go back into the original chat's draft.
+              Use headphones so Live does not hear itself.
             </div>
-          </Section>
+          </SettingsSection>
         </Show>
 
         <Show when={tab() === "keybinds"}>

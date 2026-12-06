@@ -1,38 +1,21 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"live-conversation-pr7","title":"Live Conversation (PR #7) policy","tags":["voice","live-conversation","pr7","cloud-model","local-speech","policy"],"kind":"decision","updated":"2026-11-22","verified":"2026-11-22","sources":["rules.md","AGENTS.md","HANDOFF.md"],"origin":"user-instruction","review":{"basis":"user-instruction","reference":"Owner instruction 2026-11-22: cloud conversation model, local speech (W11b)","reviewedAt":"2026-11-22"},"claims":[{"id":"live-conversation-policy","type":"decision","evidence":["rules.md","AGENTS.md","HANDOFF.md"],"review":{"basis":"user-instruction","reference":"Owner instruction 2026-11-22: cloud conversation model, local speech (W11b)","reviewedAt":"2026-11-22"}},{"id":"pr7-identifiers","type":"observation","evidence":["HANDOFF.md"],"review":{"basis":"user-instruction","reference":"Owner instruction 2026-11-22, binding plan W10/W11; identifiers unchanged in the W11b review","reviewedAt":"2026-11-22"}}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"live-conversation-pr7","title":"Live Conversation (PR #7) policy","tags":["voice","live-conversation","privacy","desktop","policy"],"kind":"decision","updated":"2026-12-06","verified":"2026-12-06","sources":["rules.md","docs/SETTINGS.md"],"claims":[{"id":"live-conversation-policy","type":"decision","evidence":["rules.md","docs/SETTINGS.md"]},{"id":"pr7-identifiers","type":"observation","evidence":["rules.md"]}]}
 ---
 
 # Live Conversation (PR #7) policy
 
-This is the canonical detailed note for Live Conversation. It lives in the
-`tui-voice-gui` component memory root because the policy belongs to that
-plugin. The dated W11b amendment supersedes the earlier local-endpoint-only
-claim; this note records the current policy.
+Live is optional and starts Off in both the terminal and Desktop. The
+original PR #7 scope was terminal-only. Desktop now keeps Live in the chat
+where it was started, even when the person looks at another chat in the
+same window. A lost original tab, connection or model ends Live. Terminal
+Live still stops on a chat switch.
 
-## Policy
+Microphone capture, recognition and playback are local. While Live is on,
+only finished text turns go to the selected model. The settings and start
+notice explain when the model is remote. Manual dictation never sends.
 
-- Live Conversation is optional and **Off by default**.
-- It is **TUI-only today**; no Live code exists in the Desktop bundle.
-- **Speech stays local.** Microphone capture, Whisper recognition and Kokoro
-  speech run on this machine. No audio is uploaded, and no cloud speech
-  provider or audio dependency is added.
-- **The conversation model may be the selected cloud model.** While Live is On,
-  finalized spoken turns go to the model already selected in OpenCode, local or
-  remote, and its replies come back. The plugin adds no package or network
-  client; it uses the host's existing selected model.
-- **The UI says so when the model is remote.** The Live settings and the Live
-  start notice say that finalized turns and replies leave the machine while
-  audio stays local. A local endpoint shows no cloud warning, and a remote
-  model is never described as local.
-- Live Conversation is the only automatic submission path, and only while it is
-  explicitly **On**. Manual dictation never sends: it types into the draft and
-  the user sends.
-- Turning Live off, changing mode or switching chats stops stale activity
-  (capture, pending responses, playback) and preserves unsubmitted recognized
-  words.
-- Cloud-reported evidence stays labeled **cloud**; it is not measured here.
+The Desktop preview is read-only. See the [queue decision](desktop-live-uses-native-queue.md)
+for how finished turns proceed without interrupting work.
 
-## PR #7 identifiers
-
-- Head `8a7ea3ff9c976b52d1c81f3a26478a834bfce1d2`.
-- Base `23522feb1b3561681b1a7cd37b239def65f72ec9`.
+PR #7: head `8a7ea3ff9c976b52d1c81f3a26478a834bfce1d2`,
+base `23522feb1b3561681b1a7cd37b239def65f72ec9`.

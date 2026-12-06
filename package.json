@@ -10,6 +10,9 @@
   "engines": {
     "opencode": ">=2.2.3"
   },
+  "scripts": {
+    "check": "node tools/check.mjs"
+  },
   "devDependencies": {
     "@opencode/plugin": "^2.3.2",
     "@types/node": "^26.6.6",

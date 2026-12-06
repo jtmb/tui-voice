@@ -1,5 +1,42 @@
 {
   "notes": {
+    "desktop-live-preview-uses-quiet-cuts": {
+      "applied": "2026-12-06T18:39:03+00:00",
+      "note_sha256": "588db1e05218b5fb4867e346d5f4753ca669094b44a0258567bedfbc71e8cf93",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-06T18:39:03+00:00",
+        "reference": "Synthetic isolated Desktop 2.4.3 with local recognition: five turns matched all 21 words with two previews each, no draft write and no interim send; tests/test_live_conversation.py covers the bounded quiet cuts."
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "46f705eb9388af9fd8e4f2ff074ad8f009cdcd784a49afc436ad79e43fdb0dad",
+        "live_conversation.py": "033ce92fa263f8cd41fd9fb43c2607d8f13ee61bddef29c5d4b28fab94f09df7",
+        "tests/test_live_conversation.py": "5f55b1cf3fa58df0f9267a9f09dbdc6ccef343821b3273c35dda0fac8e434e13",
+        "voice_helper.py": "c97177083665ee5b8270537c39151ee8d7000bb1320ad1453e89fb1ca32b086d"
+      },
+      "updated": "2026-12-06",
+      "verified": "2026-12-06"
+    },
+    "desktop-live-uses-native-queue": {
+      "applied": "2026-12-06T18:36:19+00:00",
+      "note_sha256": "3017dc5672f9009dc484ec0a74369aee35fd890cb29913c38e97f1f3f06c9e18",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-06T18:36:19+00:00",
+        "reference": "Owner product contract in rules.md, Live Conversation: Desktop queues finalized turns while a reply runs; no interruption."
+      },
+      "sources": {
+        "live_controller.ts": "7f73b5d3d56df30c10b84ed476964699f4a1b867eb96a9c5a8258afdf362d5d9",
+        "opencode_live.ts": "f89ecc308a8fa265aa61bff54748c7099542e7e7a7a76be9a105a8c8a037820f",
+        "rules.md": "9755c81beb63ebc691edc3fe20244b50cf8364d0bf5e64ad87de3aa718a24a93",
+        "src/gui_renderer.tsx": "4eb82e2c797765e8843f3dfb8774459cb252327d7288b25d407261d92ffd1bd9",
+        "tests/live_desktop.test.ts": "102b2201c17ecafa3418bce7b9e5673f1f9ccddf23327dca794372d54a6f63dd"
+      },
+      "updated": "2026-12-06",
+      "verified": "2026-12-06"
+    },
     "desktop-read-last-reply-shortcut-default": {
       "applied": "2026-11-27T18:06:01+00:00",
       "note_sha256": "8e6167695e46297d13f4c50489d2af27c44c597c4a5b7e168042f58941d3f64c",
@@ -36,21 +73,20 @@
       "verified": "2026-11-22"
     },
     "live-conversation-pr7": {
-      "applied": "2026-11-22T23:17:35+00:00",
-      "note_sha256": "b3708da0a0b5adc9f68de1a533cc6e57706d2e133b9194606733719369b1e6ac",
+      "applied": "2026-12-06T18:36:19+00:00",
+      "note_sha256": "1c7f826e2f6275e1e5144ea0b7756dd7118ea8ff7cd7e845bee6fb01aade98f6",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-11-22T23:17:35+00:00",
-        "reference": "Owner instruction 2026-11-22: cloud conversation model, local speech (W11b)"
+        "recorded": "2026-12-06T18:36:19+00:00",
+        "reference": "Owner product contract in rules.md, Live Conversation: Desktop enabled, original chat and model, local speech and notice for a remote model."
       },
       "sources": {
-        "AGENTS.md": "af8e67965e5a9a7fc2bda24a9eff1cbf0bbbe4f0e3907a16c1b14d3a40a48c53",
-        "HANDOFF.md": "8dea43bc272676ac4041ce4b60ae3159bba5a750515e9d7ff0b9b3552bcf05cb",
-        "rules.md": "55b3be645c580ce023c142fbd90f4932665610b5e53f1c8d3ecbd8046ae443b0"
+        "docs/SETTINGS.md": "795bba51525aca70eee0ff00a526deda3dc97f4db55a1bd4a482da86f3a2e163",
+        "rules.md": "9755c81beb63ebc691edc3fe20244b50cf8364d0bf5e64ad87de3aa718a24a93"
       },
-      "updated": "2026-11-22",
-      "verified": "2026-11-22"
+      "updated": "2026-12-06",
+      "verified": "2026-12-06"
     },
     "read-aloud-persistence": {
       "applied": "2026-11-23T01:04:23+00:00",

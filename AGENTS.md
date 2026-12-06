@@ -30,6 +30,10 @@ In particular:
 - Speech is local: no cloud STT/TTS, no audio upload, no TV/ADB. The Live
   conversation model may be the model already selected in OpenCode, including a
   cloud model; the UI says so when it is remote (see `rules.md`).
+- Live Conversation runs in both the TUI and the Desktop app (Desktop since
+  2026-12-04: Voice pill, `Ctrl+Alt+L`, Live tab). It talks to the chat where
+  it was turned on, reads replies as a spoken summary, and always starts Off.
+  In Desktop the same-window bottom strip never switches the voice destination.
 
 ## Scope
 

@@ -1,6 +1,6 @@
 /** Owns one microphone/session lifecycle; normal dictation never enters this path. */
 import { LiveConversationController } from "./live_controller.ts"
-import { createOpenCodeLiveAdapter } from "./opencode_live.ts"
+import { createOpenCodeLiveAdapter, liveMessageID } from "./opencode_live.ts"
 
 export type LiveCapture = {
   done: Promise<unknown>
@@ -10,7 +10,7 @@ export type LiveCapture = {
 
 export type LiveAudio = {
   listen(emit: (event: any) => void): LiveCapture
-  speak(text: string): Promise<void>
+  speak(text: string, phrases?: readonly string[]): Promise<void>
   stopSpeech(): void
   warm(): void
 }
@@ -29,9 +29,16 @@ export type LiveModeHooks = {
   onIdle?(): void
   error(error: unknown): void
   restoreDraft(sessionID: string, text: string): void
+  /**
+   * Local words being recognized or submitted, or held on the terminal.
+   * Desktop shows accepted turns only in the server's native queue.
+   */
+  view?(sessionID: string, text: string, status: "saying" | "queued" | "sending"): void
   captureEvent?(event: any): void
   /** Where the selected conversation model sends finalized turns and replies. */
   destination?(value: LiveDestinationInfo): void
+  /** A reply (assistant message) now belongs to Live; ordinary read-aloud must skip it. */
+  owned?(messageID: string): void
 }
 
 type Adapter = ReturnType<typeof createOpenCodeLiveAdapter>
@@ -43,6 +50,8 @@ type Run = {
   unsubscribe?: () => void
   stopping: boolean
   failed: boolean
+  /** A problem closing Live's waiting message was already shown to the user. */
+  cleanupReported?: boolean
   hardCancelled?: boolean
   stopTask?: Promise<void>
 }
@@ -57,12 +66,14 @@ export class LiveConversationMode {
   private audio: LiveAudio
   private hooks: LiveModeHooks
   private drainTimeoutMs: number
+  private earlyQueue: boolean
 
-  constructor(adapter: Adapter, audio: LiveAudio, hooks: LiveModeHooks, options: {drainTimeoutMs?: number} = {}) {
+  constructor(adapter: Adapter, audio: LiveAudio, hooks: LiveModeHooks, options: {drainTimeoutMs?: number; earlyQueue?: boolean} = {}) {
     this.adapter = adapter
     this.audio = audio
     this.hooks = hooks
     this.drainTimeoutMs = options.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS
+    this.earlyQueue = options.earlyQueue === true
   }
 
   get active() { return Boolean(this.run && !this.run.stopping) }
@@ -86,16 +97,26 @@ export class LiveConversationMode {
         modelID: snapshot.model.modelID,
       })
       const controller = new LiveConversationController({
-        prompt: text => this.adapter.prompt(snapshot, text, {signal: run.abort.signal}),
-        interrupt: () => this.adapter.interrupt(sessionID),
-        speak: text => this.audio.speak(text),
+        prompt: (text, options) => this.adapter.prompt(snapshot, text, {
+          signal: options?.early ? AbortSignal.any([run.abort.signal, options.early.signal]) : run.abort.signal,
+          ...(options?.id ? {id: options.id} : {}),
+          ...(options?.early ? {early: {park: options.early.park, onDispatch: options.early.onDispatch}} : {}),
+        }),
+        newInboxID: () => liveMessageID(),
+        chatBusy: () => this.adapter.busy(sessionID),
+        isPending: id => this.adapter.isPending(sessionID, id),
+        readAdmission: (id, signal) => this.adapter.readAdmission(sessionID, id, signal),
+        cancelPending: (id, signal) => this.adapter.cancelPending(sessionID, id, signal),
+        speak: (text, phrases) => this.audio.speak(text, phrases),
         stopSpeech: () => this.audio.stopSpeech(),
         onState: state => {
           if (this.run === run && !run.stopping && state !== "stopped") this.hooks.state(state)
         },
         onError: error => this.fail(run, error),
+        onCleanupError: error => this.cleanupFailed(run, error),
         onUnsent: text => this.hooks.restoreDraft(sessionID, text),
-      })
+        onView: (text, status) => { if (this.run === run) this.hooks.view?.(sessionID, text, status) },
+      }, {earlyQueue: this.earlyQueue, inboxCleanupMs: Math.max(1, Math.floor(this.drainTimeoutMs * 0.9))})
       run.controller = controller
       controller.setMuted(this.muted)
       run.unsubscribe = this.adapter.subscribe(sessionID, {
@@ -103,13 +124,25 @@ export class LiveConversationMode {
           if (controller.stepStarted(event)) {
             this.ownedMessages.add(event.assistantMessageID)
             if (this.ownedMessages.size > 256) this.ownedMessages.delete(this.ownedMessages.values().next().value!)
+            this.hooks.owned?.(event.assistantMessageID)
           }
         },
         onTextDelta: event => controller.textDelta(event),
         onTextEnded: event => controller.textEnded(event),
+        ...(this.earlyQueue ? {
+          onStepEnded: event => controller.stepEnded(event),
+          onInboxEnqueued: event => controller.inboxEnqueued(event),
+        } : {}),
+        onInboxDelivered: event => controller.inboxDelivered(event),
+        onInboxCancelled: event => controller.inboxCancelled(event),
         onExecutionStarted: event => controller.executionStarted(event),
         onExecutionEnded: event => controller.executionEnded(event),
-        onError: event => this.fail(run, new Error(event.message)),
+        onError: event => {
+          if (!this.earlyQueue) this.fail(run, new Error(event.message))
+          // A failed model step can be retried by the host. The whole
+          // execution failing is the boundary for closing Desktop Live.
+          else if (!event.assistantMessageID) controller.executionEnded({...event, outcome: "failed", reason: event.message})
+        },
       })
       this.audio.warm()
       run.capture = this.audio.listen(event => {
@@ -133,6 +166,17 @@ export class LiveConversationMode {
         await run.stopTask
       }
     }
+  }
+
+  /**
+   * A problem closing Live's own waiting message is shown even when Live already
+   * failed for another reason: the first error must not hide that a voice message
+   * may still run. It never starts a second stop.
+   */
+  private cleanupFailed(run: Run, error: unknown) {
+    if (this.run !== run || run.cleanupReported) return
+    run.cleanupReported = true
+    this.hooks.error(error)
   }
 
   private fail(run: Run, error: unknown) {
@@ -183,18 +227,39 @@ export class LiveConversationMode {
    * stop channel gets) and report that the helper had to be ended.
    */
   private async finishStop(run: Run, stopped: Promise<void>): Promise<void> {
-    const interruption = await Promise.allSettled([stopped])
-    if (interruption[0].status === "rejected" && !run.failed) {
-      run.failed = true
-      this.hooks.error(interruption[0].reason)
+    // Cancelling Live's pending message is a network call. Bound it with the same
+    // deadline as the capture drain so a server that never answers cannot hold OFF open.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<"timeout">(resolve => {
+      timer = setTimeout(() => resolve("timeout"), this.drainTimeoutMs)
+      ;(timer as {unref?: () => void}).unref?.()
+    })
+    const interruption = await Promise.race([
+      stopped.then(() => ({status: "fulfilled" as const}), reason => ({status: "rejected" as const, reason})),
+      deadline,
+    ])
+    if (timer) clearTimeout(timer)
+    // The clean-up of Live's own waiting message may not have finished (no answer
+    // by the deadline, or it was rejected). When Live had already failed for another
+    // reason that must still reach the user, once: the first error must not hide
+    // that a voice message may still run.
+    if (interruption === "timeout") {
+      const error = new Error("OpenCode did not confirm that Live's waiting message was cancelled. Live stopped waiting; check the chat.")
+      if (!run.failed) { run.failed = true; this.hooks.error(error) } else this.cleanupFailed(run, error)
+    } else if (interruption.status === "rejected") {
+      if (!run.failed) { run.failed = true; this.hooks.error(interruption.reason) } else this.cleanupFailed(run, interruption.reason)
     }
     const capture = await this.closeCapture(run)
+    // The helper is gone: a turn it never finished keeps its words as unsent text.
+    run.controller?.captureClosed()
     if (capture.timedOut) {
       run.hardCancelled = true
       run.capture?.cancel()
       if (!run.failed) {
         run.failed = true
-        this.hooks.error(new Error("The live microphone did not finish closing. Live stopped waiting and terminated the helper."))
+        // Cancel asks for the helper to be ended; whether it was is reported by
+        // the surface that owns it, so this message does not claim it.
+        this.hooks.error(new Error("The live microphone did not finish closing in time. Live stopped waiting and asked for the helper to be ended."))
       }
     } else if (capture.error !== undefined && !run.hardCancelled && !run.failed) {
       run.failed = true
