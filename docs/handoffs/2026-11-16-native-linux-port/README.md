@@ -19,7 +19,7 @@ is the continuation document.
    `ffmpeg.exe`, `/mnt/c` temp paths, `wslpath`, and PowerShell playback.
 2. Device discovery and selection only understood DirectShow names.
 3. `tui.tsx` hardcoded one machine's speech-service interpreter
-   (`/home/user/repos/.../.venv/bin/python`), so the plugin could not start its
+   (`/home/jdoe/repos/.../.venv/bin/python`), so the plugin could not start its
    helper elsewhere.
 4. `INSTALL.md` and `README.md` told users the plugin was WSL2-only.
 

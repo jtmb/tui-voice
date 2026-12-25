@@ -954,7 +954,7 @@ above.
 ## 2026-11-16 — live dictation and intermittent pickup repair
 
 - Owner requested live text as speech is heard, fluent/performance improvements,
-  and comparison with `/home/user/repos/opencode-ghost`. Inspected its
+  and comparison with `/home/jdoe/repos/opencode-ghost`. Inspected its
   `src/composer.ts` and footer registration in `src/tui.tsx` read-only. Kept its
   useful pattern (footer-anchored composer lookup and native editor mutation),
   not its ghost-placeholder behavior; dictation is real editable draft text.
@@ -1057,7 +1057,7 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
   `AGENTS.md`, `MEMORY.md`, this handoff and added the source-backed version-1
   decision `docs/memory/storage-output-routing.md`. Changes remain uncommitted
   for coordinator review; no branch, tag or released file was replaced.
-- Existing `opencode.json` already includes `/home/user/repos/AGENTS.md` and
+- Existing `opencode.json` already includes `/home/jdoe/repos/AGENTS.md` and
   `MEMORY.md`; preserved it and `docs/memory/README.md` byte-for-byte.
 - Before a future tool invocation, use
   `tools/artifact_env.py --reserve-bytes N -- command ...`. It checks the H
@@ -1419,9 +1419,9 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
 
 - Owner keeps the plugin in the standalone repository `~/repos/tui-voice` and
   asked for global loading. `~/.config/opencode/cli.json`
-  now contains `/home/user/repos/tui-voice`; the old plugin directory was
+  now contains `/home/jdoe/repos/tui-voice`; the old plugin directory was
   removed. `opencode plugin list` reports the new path. Load was verified from
-  `/home/user`, outside the repository.
+  `/home/jdoe`, outside the repository.
 - The voice button is back in the **prompt footer** after the owner explicitly
   rejected moving it. It uses mouse-down/up with a debounce, is focusable, and
   keeps `Ctrl+Alt+V`, `F9`, and `/dictate` as keyboard paths. A fresh TUI from
