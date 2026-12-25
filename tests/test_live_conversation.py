@@ -147,6 +147,8 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(results[False][1]["event"], "turn")
         self.assertEqual(results[True][1], results[False][1])
 
+    # Only the cuts are counted here, not the readings for the screen.
+    @patch("live_conversation.GLIMPSE_BYTES", 1 << 30)
     def test_fast_previews_preserve_repeated_words_across_acoustic_gaps(self):
         events, requests = [], []
         answers = iter(["I said yes.", "Yes, keep going.", "To the gate."])
@@ -195,6 +197,8 @@ class ConversationTests(unittest.TestCase):
             },
         )
 
+    # Only the cuts are counted here, not the readings for the screen.
+    @patch("live_conversation.GLIMPSE_BYTES", 1 << 30)
     def test_fast_previews_skip_early_cuts_while_busy_but_keep_the_hard_limit(self):
         events, requests = [], []
         entered, release = threading.Event(), threading.Event()
@@ -234,6 +238,95 @@ class ConversationTests(unittest.TestCase):
             first + rest + tail,
         )
         self.assertEqual(events[-1]["text"], "one yes yes three four")
+
+    def spoken(self, decode, seconds=3.0):
+        """Speech in a room that is never quiet, at the pace of a microphone."""
+        events = []
+        live = self.listener(
+            decode,
+            events,
+            fast_preview=True,
+            vad=lambda data: 0.9 if max(struct.unpack("<320h", data)) > 500 else 0.0,
+        )
+        live.start()
+        sound = speech(seconds) + noise(1.0, rms=60)
+        hiss = noise(seconds + 1.0, rms=60)
+        mixed = struct.pack(
+            f"<{len(sound) // 2}h",
+            *(
+                a + b
+                for a, b in zip(
+                    struct.unpack(f"<{len(sound) // 2}h", sound),
+                    struct.unpack(f"<{len(hiss) // 2}h", hiss),
+                )
+            ),
+        )
+        for offset in range(0, len(mixed), FRAME_SIZE):
+            live.feed(mixed[offset : offset + FRAME_SIZE])
+            time.sleep(0.004)
+        live.finish()
+        return events
+
+    def test_words_appear_while_speaking_in_a_room_that_is_never_quiet(self):
+        # Owner report 2026-12-24: Live showed nothing until the pause.
+        sizes = []
+
+        def decode(data):
+            sizes.append(len(data))
+            return f"{len(data) // 6400} words"
+
+        events = self.spoken(decode)
+        kinds = [item["event"] for item in events]
+        early = kinds[: kinds.index("speech_end")].count("partial")
+        self.assertGreaterEqual(early, 2)
+        self.assertEqual(kinds.count("turn"), 1)
+        self.assertEqual(kinds[-1], "turn")
+        # The final reads the whole phrase once; no early reading is part of it.
+        self.assertEqual(events[-1]["text"], f"{sizes[-1] // 6400} words")
+        self.assertEqual(sizes[-1], max(sizes))
+
+    def test_a_slow_recogniser_gets_one_early_reading_and_no_more(self):
+        calls = []
+
+        def slow(data):
+            calls.append(len(data))
+            time.sleep(0.05)
+            return "words"
+
+        with patch("live_conversation.GLIMPSE_MAX_SECONDS", 0.01):
+            events = self.spoken(slow)
+        # The first reading measures the speed; then only the final is read.
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(events[-1], {"event": "turn", "turn_id": 1, "text": "words"})
+
+    def test_an_early_reading_must_fit_in_the_pause_that_ends_a_turn(self):
+        live = self.listener(lambda data: "words", [], fast_preview=True)
+        live.active = live.segment_has_voice = True
+        live.silence_bytes = round(0.8 * FRAME_BYTES)
+        live.audio = bytearray(pcm(2.0))
+        live.decode_seconds, live.decoded_bytes = 0.25, len(live.audio)
+        self.assertTrue(live._glimpse_ready())
+        # A longer phrase takes longer: three times the sound, 0.75 s.
+        live.audio = bytearray(pcm(6.0))
+        self.assertFalse(live._glimpse_ready())
+        # A shorter pause leaves less time.
+        live.audio = bytearray(pcm(2.0))
+        live.silence_bytes = round(0.4 * FRAME_BYTES)
+        self.assertFalse(live._glimpse_ready())
+
+    def test_no_early_reading_starts_in_the_pause_that_ends_a_turn(self):
+        live = self.listener(lambda data: "words", [], fast_preview=True)
+        live.active = live.segment_has_voice = True
+        live.audio = bytearray(pcm(2.0))
+        self.assertTrue(live._glimpse_ready())
+        live.quiet_bytes = round(0.2 * FRAME_BYTES)
+        self.assertFalse(live._glimpse_ready())
+        live.quiet_bytes = 0
+        live.jobs.append(("end", 1, b"", False))
+        self.assertFalse(live._glimpse_ready())
+        live.jobs.clear()
+        live.fast_preview = False
+        self.assertFalse(live._glimpse_ready())
 
     def test_a_slow_recogniser_only_delays_the_partials_never_the_final_order(self):
         events, gate = [], threading.Event()
@@ -813,6 +906,11 @@ class ListenHelperTests(unittest.TestCase):
         warm = patch.object(helper, "warm_speech_soon")
         self.prewarm = warm.start()
         self.addCleanup(warm.stop)
+        # Keep the live tests on the historical chunk plan: the real machine's
+        # measured rate cache must not change a fixture's chunk count.
+        plan = patch.object(helper, "speech_limits", return_value={"first": None, "limit": 420})
+        plan.start()
+        self.addCleanup(plan.stop)
         runtime = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, runtime, True)
         self.runtime = runtime
@@ -825,19 +923,142 @@ class ListenHelperTests(unittest.TestCase):
     def tearDown(self):
         helper._stop_requested = False
 
-    def test_live_hands_the_local_speech_model_to_the_listener(self):
-        model = FakeVoice({})
-        self.vad_load.return_value = (model, None)
+    def _listen_with_slow_model(self, release_after, audio=None):
+        """Run listen() with a speech model that finishes loading only after
+        the recorder delivered `release_after` bytes. Like the real Silero
+        model it has no score for its first frame. Returns (order, events,
+        model, result, logged, audio length)."""
+        if audio is None:
+            audio = speech(0.4) + pcm(0.8, 0) + speech(0.5)
+        order = []
+        released = threading.Event()
+        loaded = threading.Event()
+
+        class Model:
+            frames = 0
+
+            def __call__(self, block):
+                Model.frames += 1
+                return None if Model.frames == 1 else 0.99
+
+        def slow_load():
+            released.wait(5)
+            order.append("model-loaded")
+            loaded.set()
+            return Model(), None
+
+        self.vad_load.side_effect = slow_load
+
+        class Capture:
+            text_mode = False
+
+            def __init__(self):
+                self.stdin = io.BytesIO()
+                self.stderr = io.BytesIO()
+                self.stdout = self
+                self.position = 0
+                self.returncode = None
+
+            def read(self, size):
+                if self.position >= release_after and not released.is_set():
+                    released.set()
+                    # The recorder keeps running while the model finishes.
+                    loaded.wait(5)
+                    time.sleep(0.05)
+                if self.position == len(audio):
+                    released.set()
+                    helper.request_stop()
+                    return b""
+                block = audio[self.position : self.position + size]
+                self.position += len(block)
+                return block
+
+            def close(self):
+                pass
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.returncode = 0
+
+            def kill(self):
+                self.returncode = -9
+
+        def spawn(*args, **kwargs):
+            order.append("recorder-opened")
+            return Capture()
+
+        events = []
+
+        def emit(event):
+            events.append(event)
+            if event.get("event") == "speech_start":
+                order.append("speech_start")
+
         with (
-            patch.object(
-                helper, "LiveConversation", side_effect=RuntimeError("stop here")
-            ) as built,
+            patch.object(helper.subprocess, "Popen", side_effect=spawn),
+            patch.object(helper, "ffmpeg", return_value="local-ffmpeg"),
+            patch.object(helper, "windows_env", return_value={}),
+            patch.object(helper, "asr_running", return_value=True),
+            patch.object(helper, "warm_transcribe", return_value={"text": "Words"}),
+            patch.object(helper, "cold_voice"),
             patch.object(helper, "log_event") as logged,
         ):
-            with self.assertRaisesRegex(RuntimeError, "stop here"):
-                helper.listen(mic="Known mic", emit=lambda event: None)
-        self.assertIs(built.call_args.kwargs["vad"], model)
-        logged.assert_any_call("info", "live speech model ready")
+            result = helper.listen(mic="Known mic", emit=emit)
+        return order, events, Model, result, logged, len(audio)
+
+    def test_live_opens_the_microphone_before_the_speech_model_and_keeps_every_word(
+        self,
+    ):
+        # Owner report 2026-12-09: on a cold start the model took about 9 s to
+        # load before the recorder opened, while Live already showed "hearing
+        # you", so the first words were lost. The recorder opens first; until
+        # the model is ready the level gate hears speech at once (barge-in
+        # works) and no audio is held back or replayed.
+        never = 10**9
+        order, events, model, result, logged, _ = self._listen_with_slow_model(never)
+        self.assertEqual(order[0], "recorder-opened")
+        self.assertIn("speech_start", order)
+        self.assertLess(
+            order.index("speech_start"),
+            order.index("model-loaded") if "model-loaded" in order else len(order),
+            "speech is heard before the model finishes loading",
+        )
+        self.assertEqual(
+            result["turns"], 2, "no words were lost while the model loaded"
+        )
+
+    def test_the_model_takes_over_between_turns_so_a_short_word_is_kept(self):
+        # Reviewer 2026-12-09: handing over while the level rule was starting
+        # a turn reset it (the model's first frame has no score), so a 0.14 s
+        # word that either rule alone hears was lost.
+        lead = speech(1.0) + pcm(1.5, 0)
+        audio = lead + speech(0.14) + pcm(1.5, 0)
+        _, events, model, _, _, _ = self._listen_with_slow_model(
+            len(lead) + 3 * FRAME_SIZE, audio
+        )
+        starts = [e for e in events if e["event"] == "speech_start"]
+        self.assertEqual(len(starts), 2, "the short word after the handover was heard")
+        self.assertGreater(model.frames, 0)
+
+    def test_the_speech_model_takes_over_once_it_has_loaded(self):
+        # The model finishes after a third of the audio; every later frame is
+        # scored by it and the ready line is logged once.
+        total = len(speech(0.4) + pcm(0.8, 0) + speech(0.5))
+        order, _, model, result, logged, _ = self._listen_with_slow_model(total // 3)
+        self.assertEqual(order[0], "recorder-opened")
+        self.assertIn("model-loaded", order)
+        self.assertGreater(
+            model.frames, 0, "frames after loading went through the model"
+        )
+        self.assertEqual(result["turns"], 2)
+        ready = [
+            c
+            for c in logged.call_args_list
+            if c.args == ("info", "live speech model ready")
+        ]
+        self.assertEqual(len(ready), 1)
 
     def test_a_cold_phrase_asks_for_the_worker_back_and_still_speaks(self):
         root = Path(tempfile.mkdtemp())
@@ -889,7 +1110,8 @@ class ListenHelperTests(unittest.TestCase):
         self.assertEqual(
             [event for event in events if "chunk" in event],
             [
-                {"event": "playing", "chunk": 0, "seconds": 0.01},
+                # 0.01 s of audio plus the 0.35 s pause after a sentence end.
+                {"event": "playing", "chunk": 0, "seconds": 0.36},
                 {"event": "played", "chunk": 0},
             ],
         )
@@ -1174,6 +1396,7 @@ class ListenHelperTests(unittest.TestCase):
             1.2,
             partials=False,
             fast_preview=False,
+            levels=False,
         )
 
 

@@ -10,6 +10,7 @@ import math
 import re
 import struct
 import threading
+import time
 
 from live_dictation import FRAME_BYTES
 
@@ -54,6 +55,17 @@ VAD_GRACE_SECONDS = 0.1
 # of the VAD's trailing speech score. With no gap, use the existing limit.
 FAST_PREVIEW_MIN_BYTES = round(1.4 * FRAME_BYTES)
 FAST_PREVIEW_MAX_QUIET_RMS = 40
+# A normal room is rarely that quiet, so a whole sentence could pass before the
+# first cut (measured 2026-12-24: 7.7 s). Desktop therefore also reads the
+# phrase still being spoken, for the screen only. It starts only while a voice is
+# heard and only when the last reading says it will be done inside the pause that
+# ends the turn, so the final does not wait for it. A running reading cannot be
+# stopped: if the engine stalls, the final waits, as it does behind any reading.
+GLIMPSE_BYTES = round(0.6 * FRAME_BYTES)
+GLIMPSE_QUIET_BYTES = round(0.1 * FRAME_BYTES)
+GLIMPSE_MAX_SECONDS = 0.6
+# Kept free between an early reading and the end of the pause.
+GLIMPSE_MARGIN_BYTES = round(0.2 * FRAME_BYTES)
 
 
 def _frame_rms(block):
@@ -131,6 +143,9 @@ class LiveConversation:
         self.preview_quiet_level = min(self.threshold * 0.5, FAST_PREVIEW_MAX_QUIET_RMS)
         self.texts = {}  # Words of the finished phrases of each open turn.
         self.last_partial = {}
+        self.glimpsed_bytes = 0  # Length of the open phrase when last read.
+        self.decode_seconds = 0.0  # The last reading, and how much it read.
+        self.decoded_bytes = 1
         self.max_pending_bytes = round(max_pending_seconds * FRAME_BYTES)
         self.condition = threading.Condition()
         self.cancel_event = cancel_event or threading.Event()
@@ -187,6 +202,7 @@ class LiveConversation:
             self.unconfirmed_bytes = 0
             self.segment_has_voice = True
             self.emit({"event": "speech_start", "turn_id": self.turn_id})
+            self.condition.notify_all()
             return
 
         self.audio.extend(block)
@@ -298,7 +314,33 @@ class LiveConversation:
         self.segment_prefix_bytes = len(self.audio)
         self.segment_overlap = overlap
         self.segment_has_voice = False
+        self.glimpsed_bytes = 0
         self.condition.notify_all()
+
+    def _glimpse_seconds(self):
+        """The time to read the open phrase, judged by the last reading."""
+        return self.decode_seconds * max(1, len(self.audio) / self.decoded_bytes)
+
+    def _glimpse_ready(self):
+        """The open phrase has enough new voice, and nothing else is waiting."""
+        pause = (self.silence_bytes - GLIMPSE_MARGIN_BYTES) / FRAME_BYTES
+        return (
+            self.fast_preview
+            and self.active
+            and self.segment_has_voice
+            and not self.jobs
+            and self.quiet_bytes <= GLIMPSE_QUIET_BYTES
+            and self._glimpse_seconds() <= min(GLIMPSE_MAX_SECONDS, pause)
+            and len(self.audio) - max(self.glimpsed_bytes, self.segment_prefix_bytes)
+            >= GLIMPSE_BYTES
+        )
+
+    def _decode(self, pcm):
+        started = time.monotonic()
+        text = str(self.transcribe(pcm) or "").strip()
+        self.decode_seconds = time.monotonic() - started
+        self.decoded_bytes = max(1, len(pcm))
+        return text
 
     def _end_turn(self, reason):
         self._seal_segment()
@@ -348,17 +390,45 @@ class LiveConversation:
         try:
             while True:
                 with self.condition:
-                    self.condition.wait_for(
-                        lambda: self.cancel_event.is_set() or self.jobs or self.done
-                    )
+                    while not (
+                        self.cancel_event.is_set()
+                        or self.jobs
+                        or self.done
+                        or self._glimpse_ready()
+                    ):
+                        self.condition.wait(
+                            0.05 if self.fast_preview and self.active else None
+                        )
+                    if self.cancel_event.is_set():
+                        return
+                    glimpse = None
+                    if not self.jobs and not self.done:
+                        self.glimpsed_bytes = len(self.audio)
+                        glimpse = (self.turn_id, bytes(self.audio), self.segment_overlap)
+                if glimpse:
+                    turn_id, pcm, overlap = glimpse
+                    value = self._decode(pcm)
+                    with self.condition:
+                        if self.cancel_event.is_set():
+                            return
+                        # For the screen only. The phrase is read again, once and
+                        # whole, for the final text.
+                        if value:
+                            old = texts.get(turn_id, "")
+                            self._partial(
+                                turn_id,
+                                _join_overlap(old, value)
+                                if overlap
+                                else " ".join(filter(None, (old, value))),
+                            )
+                    continue
+                with self.condition:
                     if self.cancel_event.is_set():
                         return
                     if not self.jobs:
                         return
                     kind, turn_id, pcm, overlap = self.jobs.popleft()
-                value = (
-                    str(self.transcribe(pcm) or "").strip() if kind == "audio" else ""
-                )
+                value = self._decode(pcm) if kind == "audio" else ""
                 with self.condition:
                     if self.cancel_event.is_set():
                         return
@@ -384,7 +454,7 @@ class LiveConversation:
                 self.condition.notify_all()
 
     def _partial(self, turn_id, text):
-        """Report the words so far in an open turn (finished phrases only)."""
+        """Report the words so far in an open turn."""
         if not self.partials:
             return
         if text and self.last_partial.get(turn_id) != text:

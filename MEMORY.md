@@ -6,24 +6,87 @@ This short index points to durable, source-backed project decisions shared by Co
 
 | Note | Purpose | Updated |
 | --- | --- | --- |
-| [Storage output routing](docs/memory/storage-output-routing.md) | Owner-authorized H root, per-process output setup, runtime preservation and shared allowance. | 2026-11-14 |
-| [README media provenance](docs/memory/readme-media.md) | Product GIF is rendered from a real TUI capture; no invented UI or transcripts. | 2026-11-16 |
-| [Speech stack configuration](docs/memory/portable-stack.md) | Paths come from `voice_config.py`; managed vs user-owned stacks, marker contract, pinned dependencies, musl/WSL-container rules, multi-OS check. | 2026-11-17 |
+| [H-backed output](docs/memory/storage-output-routing.md) | Owner-authorized H root, per-process output setup, runtime preservation and shared allowance. | 2026-11-14 |
+| [Speech stack config](docs/memory/portable-stack.md) | Paths come from `voice_config.py`; managed vs user-owned stacks, marker contract, pinned dependencies, musl/WSL-container rules, multi-OS check. | 2026-11-17 |
 
 See the [memory note format](docs/memory/README.md). Active assignments remain in `HANDOFF.md`.
 
 ## Repository guide
 
-- [Repository guide](docs/memory/repository-guide.md) — project purpose, entrypoints, and documented commands (2026-11-15).
-
-- [Live Conversation (PR #7) policy](docs/memory/live-conversation-pr7.md)
-
-- [Shared voice keybind contract](docs/memory/keybind-shared-contract.md)
-
+- [Shared keybind contract](docs/memory/keybind-shared-contract.md)
 - [Read-aloud persistence](docs/memory/read-aloud-persistence.md)
-
-- [Desktop Read the last reply aloud default](docs/memory/desktop-read-last-reply-shortcut-default.md)
-
-- [Desktop Live uses OpenCode's native queue](docs/memory/desktop-live-uses-native-queue.md)
-
-- [Desktop Live previews use quiet non-overlapping cuts](docs/memory/desktop-live-preview-uses-quiet-cuts.md)
+- [Read-last shortcut default](docs/memory/desktop-read-last-reply-shortcut-default.md)
+- [Drain dictation stop data](docs/memory/windows-dictation-stop-acknowledgment.md)
+- [Live conversation policy](docs/memory/desktop-live-conversation.md)
+- [Re-exec containment](docs/memory/say-launcher-race.md)
+- [Reload window only](docs/memory/desktop-main-stale-after-install.md)
+- [Silero VAD](docs/memory/live-speech-model.md)
+- [Barge-in queues words](docs/memory/live-barge-in-queues-words.md)
+- [No chat interrupt](docs/memory/live-never-interrupts-the-chat.md)
+- [Live words beside composer](docs/memory/live-words-on-screen.md)
+- [Live speech latency](docs/memory/live-speech-latency.md)
+- [Live pins chat and model](docs/memory/desktop-live-pinned-chat.md)
+- [Quiet preview cuts](docs/memory/desktop-live-preview-uses-quiet-cuts.md)
+- [Live sends turns as Steer](docs/memory/desktop-live-uses-native-steer.md)
+- [Stop resumes Steer](docs/memory/desktop-stop-can-resume-pending-steers.md)
+- [Bounded lookahead](docs/memory/desktop-live-speech-lookahead.md)
+- [Natural read-aloud shaping](docs/memory/natural-read-aloud.md)
+- [Spoken tail and mic mute](docs/memory/spoken-tail-and-mic-mute.md)
+- [2.5 build contract](docs/memory/desktop-window-build-contract.md)
+- [Cold TTS prefetch queues](docs/memory/cold-speak-serialized.md)
+- [Rust PWA owner decisions](docs/memory/voice-rust-pwa-owner-decisions.md)
+- [Drafts use window channel](docs/memory/voice-panel-draft-boundary.md)
+- [Target the native composer](docs/memory/voice-panel-composer.md)
+- [Footer shares panel session](docs/memory/voice-footer-panel.md)
+- [Pause, not re-synth](docs/memory/voice-desktop-reader.md)
+- [Speech ownership](docs/memory/voice-reader-ownership.md)
+- [Live chat binding](docs/memory/voice-live-host-binding.md)
+- [Check idle before dispatch](docs/memory/voice-native-steering.md)
+- [Pin the committed model](docs/memory/voice-composer-pin.md)
+- [Opt-in native registration](docs/memory/voice-installed-host.md)
+- [Speaker glyphs in receipt](docs/memory/voice-speaker-assets.md)
+- [No implicit mic](docs/memory/voice-live-command.md)
+- [Live shows only the orb](docs/memory/voice-live-overlay.md)
+- [Orb placement and focus](docs/memory/voice-focus-window.md)
+- [Live cloud drift rate](docs/memory/voice-cloud-rate.md)
+- [Capture stays mounted](docs/memory/voice-floating-cloud.md)
+- [Desktop Live is the target](docs/memory/voice-desktop-only.md)
+- [Pending cleanup](docs/memory/voice-pending-cleanup.md)
+- [Live keeps its original tab's reply stream across chat navigation](docs/memory/voice-live-stream-ownership.md)
+- [Speech temp cleanup](docs/memory/voice-speech-temp-cleanup.md)
+- [Read retained tab locally](docs/memory/voice-background-turn-read.md)
+- [Draft entry tab](docs/memory/voice-draft-entry.md)
+- [Pin before create](docs/memory/voice-live-draft-model.md)
+- [Late attach](docs/memory/voice-silent-startup.md)
+- [Early shortcut keeps intent](docs/memory/voice-early-shortcuts.md)
+- [Recovery advice and focus](docs/memory/voice-manual-recovery.md)
+- [Cursor order](docs/memory/voice-history-cursor.md)
+- [Lock retries EPERM](docs/memory/voice-lock-open.md)
+- [Repeat install verifies](docs/memory/voice-repeat-install.md)
+- [Playback boundary in Rust](docs/memory/voice-playback-boundary.md)
+- [Both WASM checks](docs/memory/voice-rust-check.md)
+- [Reload drains Voice first](docs/memory/voice-location-reload.md)
+- [Rollback ownership check](docs/memory/voice-rollback-ownership.md)
+- [Listener matches release](docs/memory/voice-same-release.md)
+- [Send/Stop replaces waveform](docs/memory/voice-native-composer-actions.md)
+- [Disconnect Live cues first](docs/memory/voice-feedback-cues.md)
+- [Mute releases](docs/memory/voice-live-mic-release.md)
+- [Acknowledged time](docs/memory/voice-microphone-time.md)
+- [Settings stay inside native](docs/memory/voice-settings-guide.md)
+- [Return known unsent speech](docs/memory/voice-unsent-on-end.md)
+- [Validate the public turn](docs/memory/voice-reply-menu.md)
+- [Fixed recovery category](docs/memory/voice-recovery-guidance.md)
+- [Command state](docs/memory/voice-native-command-state.md)
+- [Scope cancelled](docs/memory/voice-desktop-scope-cancelled.md)
+- [F05 menu adapts to native](docs/memory/voice-f05-native-adaptation.md)
+- [Pop-out click returns focus](docs/memory/voice-windows-return-observation.md)
+- [Idle unload, busy guard](docs/memory/voice-idle-unload.md)
+- [Desktop 2.6 plugin RPC](docs/memory/desktop-26-plugin-rpc.md)
+- [Embed colour](docs/memory/voice-embed-colours.md)
+- [Kanban settings](docs/memory/voice-settings-visual-standard-2-6.md)
+- [Composer buttons need a patched Desktop](docs/memory/voice-buttons-need-patched-desktop.md)
+- [A Desktop 2.6 page has no microphone; the helper records](docs/memory/desktop-page-has-no-microphone.md)
+- [Live starts and speaks in a working chat](docs/memory/voice-live-in-a-working-chat.md)
+- [Voice buttons show every phase](docs/memory/voice-button-states.md)
+- [Dictation writes while speaking](docs/memory/dictation-writes-while-speaking.md)
+- [A Live call in Desktop has its own reply sound: on at every start, never tied to read-aloud](docs/memory/live-reply-sound-is-its-own.md)

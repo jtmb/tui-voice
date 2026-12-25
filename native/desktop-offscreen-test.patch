@@ -1,0 +1,15 @@
+diff --git a/packages/desktop/apps/desktop/src/main.rs b/packages/desktop/apps/desktop/src/main.rs
+--- a/packages/desktop/apps/desktop/src/main.rs
++++ b/packages/desktop/apps/desktop/src/main.rs
+@@ -42,3 +42,11 @@
+ fn main() {
++    // Disposable test binary only. Never fall through to native presentation.
++    if !rune::is_headless()
++        || !std::env::args().any(|a| a == "--snap")
++        || std::env::args().any(|a| matches!(a.as_str(), "--live" | "--realtime" | "--harness-writes"))
++        || std::env::var_os("RUNE_DIRS_ROOT").is_none()
++    {
++        std::process::exit(78);
++    }
+     #[cfg(code_layers)]
+     opencode_layer_base::on_alloc_failure(opencode_desktop::alloc_failed);

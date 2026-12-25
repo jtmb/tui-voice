@@ -1,0 +1,4 @@
+[package]
+name = "tui-voice-protocol"
+version.workspace = true
+edition.workspace = true

@@ -8,7 +8,6 @@ import {
   LiveDictation,
 } from "../src/live_dictation.ts"
 import { classifyLiveTurn } from "../live_controller.ts"
-import { mergePending, PendingBuffer } from "../src/pending_buffer.ts"
 
 test("partials paint after the existing draft and replace the previous hypothesis", () => {
   const live = new LiveDictation()
@@ -810,49 +809,6 @@ test("control bytes never reach a partial or the draft on Desktop", () => {
   live.start("keep")
   assert.equal(applyDictation(live, draft, "\u0000[MUSIC]\u0001more"), true)
   assert.equal(draft.value, "keep more")
-})
-
-// --- P1: hidden composer buffers the final for its originating chat --------
-
-test("a pending final waits for its chat and is delivered exactly once", () => {
-  const buffer = new PendingBuffer()
-  buffer.set("chat-a", "[BLANK_AUDIO] hold this final ")
-  assert.deepEqual(buffer.get(), { sessionID: "chat-a", text: "hold this final" })
-  assert.equal(buffer.take("chat-a"), "hold this final")
-  assert.equal(buffer.take("chat-a"), undefined)
-})
-
-test("take() rejects a final for a differently routed chat", () => {
-  const buffer = new PendingBuffer()
-  buffer.set("chat-a", "old transcript")
-  // The owner switched to chat B before the final could be inserted.
-  assert.equal(buffer.take("chat-b"), undefined)
-  assert.equal(buffer.get(), undefined)
-  // mergePending has no session context; routing safety lives in take().
-  assert.equal(mergePending("typed in B", "old transcript"), "typed in B old transcript")
-})
-
-test("a new dictation turn clears a buffered final", () => {
-  const buffer = new PendingBuffer()
-  buffer.set("chat-a", "finished words")
-  buffer.clear()
-  assert.equal(buffer.get(), undefined)
-  assert.equal(buffer.take("chat-a"), undefined)
-})
-
-test("merging a buffered final preserves typed text and never duplicates", () => {
-  assert.equal(mergePending("", "final words"), "final words")
-  assert.equal(mergePending("my note", "final words"), "my note final words")
-  assert.equal(mergePending("my note final words", "final words"), "my note final words")
-  assert.equal(mergePending("my note final words.", "final words"), "my note final words.")
-  assert.equal(mergePending("typed", "[MUSIC]\u0000"), "typed")
-})
-
-test("merging a buffered final does not repeat a prefix the owner already typed", () => {
-  assert.equal(mergePending("hello", "hello world"), "hello world")
-  assert.equal(mergePending("my note hello", "hello world"), "my note hello world")
-  assert.equal(mergePending("hello there", "hello world"), "hello there hello world")
-  assert.equal(mergePending("hello,", "hello world"), "hello, world")
 })
 
 test("partialEdit reports an append for growth and a replacement for a revision", () => {

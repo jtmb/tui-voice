@@ -1,20 +1,334 @@
 # tui-voice handoff
 
-## 2026-12-06 — Desktop Live preview and queue
+## 2026-12-22 — both Desktop buttons were dead; the local helper records now (card `mxycf2pp-92-gw94qs`)
 
-- Live starts Off. When turned on in Desktop, the existing Voice control
-  shows a read-only preview next to the original chat's message box. When a
-  pause finishes a turn, OpenCode queues it immediately, even if a reply is
-  running. Preview words are never submitted or put in the draft.
-- Changing the visible chat does not change where Live sends. Speaking stops
-  playback, not model work. Turning Live off withdraws only its own pending
-  turns; already delivered text stays in the chat. Terminal Live, manual
-  dictation and ordinary read-aloud keep their own behavior.
-- Isolated Desktop 2.4.3 checks with local recognition, a fixed synthetic
-  input and silent playback showed two preview updates before speech ended
-  and two native queue rows while the previous reply still ran. This did not
-  test a physical microphone or audible playback. For local verification run
-  `npm run check`; see [Testing](docs/TESTING.md) for the evidence limits.
+- **Report.** "the voice plugin is not working at all, neither live voice or
+  dicatation the buttons don't even work."
+- **Cause.** Desktop 2.6 draws the Voice page on `about:blank`, which has no
+  `navigator.mediaDevices`. The page was the recorder, so no press could work,
+  and several refusals returned without a message. Earlier checks used a
+  stand-in microphone inside the page and never a real press.
+- **Fix.** `voice_helper.py` records, as before Desktop 2.6. See
+  [Who records](docs/DESKTOP-VOICE-CHANNEL.md#who-records-since-2026-12-22).
+  A line above the message box shows that dictation is recording.
+- **Installed** on the owner's PC: release `voice-release-6lb_l1_t`, receipt
+  `d74fe189…9892`. Voice `status` answers `capture: "helper"`.
+- **Evidence.** Repository root
+  `docs/planning/evidence/vf-voice-helper-capture-20261222/`.
+- **Limit.** The owner's real microphone was not opened.
+
+## 2026-12-21 — card 12.5 DoD 1 review findings: dead legacy sources, read-aloud GUI test, panel smoke
+
+- **Finding 5 — dead legacy sources removed.** `src/gui_main.ts`,
+  `src/read_aloud_sync.ts`, `src/main.ts`, `src/ipc.ts`,
+  `src/keybind_sync.ts`, `src/live_desktop.ts`, `src/speech_progress.ts`,
+  `src/stall_guard.ts`, `src/desktop_draft.ts` and `src/pending_buffer.ts`
+  were reachable only from the removed Desktop 2.5 window/main process or
+  their own tests. They were deleted with `tests/desktop_speech.test.mjs`,
+  `tests/live_desktop.test.ts`, `tests/stall_guard.test.ts` and
+  `tests/pending_buffer.test.ts`; the pending-buffer cases were removed from
+  `tests/live_dictation.test.ts` and the `gui_main` source checks from
+  `tests/read_aloud_prefs.test.ts`. `tui.tsx`, `src/index.ts`,
+  `src/native_request.ts`, `rust/` and `gui/` retain every module they use.
+- **Finding 4 — read-aloud 2.6 GUI behaviour covered.** Added
+  `tests/desktop_overlay.test.mjs` "read-aloud stays silent Off and speaks
+  completed replies in the chosen voice". Through the vendored Psychoscript
+  host stub it starts read-aloud Off, checks a completed reply is silent,
+  turns it on with the Settings switch, chooses Velvet through the voice
+  picker, verifies the next reply's `speak` uses Velvet and the stubbed
+  `Audio.PlayBytesAsync`, then toggles Off with the `sound` command and
+  checks the next reply is silent. No real audio device is opened.
+  `docs/TESTING.md` now maps which tests cover dictation and read-aloud.
+- **Finding 11 — panel smoke wired into the check.** `tools/panel_smoke.cjs`
+  now builds a source-only fixture release when given no directory (and still
+  accepts a private release directory for the native rehearsal), and
+  `tools/check.mjs` runs it as the Panel leg. `tools/panel_document.mjs` is
+  kept for the native `voice-host` check.
+- **Docs.** `docs/ARCHITECTURE.md` removes the deleted legacy files and
+  points Desktop 2.6 Live and read-aloud wiring at `gui/init.js` and the
+  server half; `docs/TESTING.md` updates the check description, removes the
+  deleted suites and adds the coverage mapping.
+- **Evidence.** `npm run check` through
+  `python -B tools/artifact_env.py --rust --reserve-bytes 5000000000 -- cmd /d /s /c "npm run check"`
+  exited 0; output (Node, Python, Panel and Rust exit codes and counts) is in
+  repository-root
+  `docs/planning/evidence/vf-12-5-remaining-2-6-20261218/dod1-tui-voice-gui-r2.log`.
+
+## 2026-12-20 — Voice activated in OpenCode Desktop 2.6.5 (card `mxvqfw3d-k-d9p6d1`)
+
+The running Desktop 2.6.5 now loads the plugin's Psychoscript GUI and server
+half. On 2026-12-21 (card 12.5, DoD 1) the legacy Desktop 2.5 build was
+removed: `dist/gui-experimental.cjs`, `vite.config.ts`,
+`tools/gui-build-stamp.mjs`, `src/gui.tsx`, `src/gui_renderer.tsx`,
+`src/voice_library.tsx`, and the legacy-only `vite`, `vite-plugin-solid`
+and `electron` devDependencies. Tests that loaded the bundle were removed
+or converted to the 2.6 host stub/source probe; the old build notes below
+are historical. `npm run check` (through `tools/artifact_env.py --rust`)
+passed: Node 721 tests / 720 pass / 1 skipped, Python 454 run / 12 skipped,
+Rust workspace and both WASM suites exit 0; evidence at repository-root
+`docs/planning/evidence/vf-12-5-remaining-2-6-20261218/dod1-tui-voice-gui.log`.
+
+- `package.json` exports `"."` → `src/index.ts` (server plugin id `tui-voice`,
+  RPC `tui-voice.desktop` with `request` and `status`) and
+  `"./gui-experimental"` → `gui/plugin.toml` (contract 1.21, entry `init.js`).
+- `gui/init.js` calls `Server.RpcAsync("tui-voice.desktop", "request", ...)`
+  and unwraps `{status, body}`, fetching the per-process token from the
+  server's loopback broker with `Http.FetchAsync` and falling back to the
+  native `/api/voice-desktop` route when plugin RPC is absent;
+  `gui/composer-controls.cjs` was renamed to `.js` for the Psychoscript
+  loader. Channel requests without the token return 403 `desktop-auth`.
+- `src/desktop_runtime.ts` shares one channel/preview/worker runtime across
+  locations; `src/voice_release.ts` verifies `receipt.sha256` and file hashes;
+  `src/native_live_ctx.ts` binds Live through plugin `ctx.session/provider/
+  model/event`, confirms stock-context idle from session `time.busy`/`idle`,
+  and keeps read failures (other than a genuine 404) as `"unknown"`;
+  `tools/install_desktop_release.py` verifies safe names/links, installs
+  idempotently to `%LOCALAPPDATA%\tui-voice\release` and copies generated
+  `gui/release.js` into `gui/`.
+- Clean release built from committed commit `585aa3f8`:
+  `voice-release-wjggiird` (`working_tree_modified: false`, receipt
+  `59ce4144a48c129debde4a484cd2c101e9a0401529e3cff08ef35add5f98e730`);
+  installed `gui/init.js` and `gui/release.js` match the source. The old
+  release pin was verified before its directory was removed.
+
+Verified live on 2026-12-20 (details in
+[docs/CURRENT-WORK.md](docs/CURRENT-WORK.md) and
+[docs/planning/evidence/rust-pwa/desktop-265-activation.log](docs/planning/evidence/rust-pwa/desktop-265-activation.log)):
+`/api/plugin` listed `tui-voice` active with `server/tui/gui`; RPC `status`
+returned `ready`, `releaseReady`, `pythonReady`, `helperReady`, `live` and
+`desktopPort`; a request without the loopback token returned 403
+`desktop-auth`, the broker refused `Origin`/`Sec-Fetch-Site`, and the
+loopback-token request returned `{live:true}` and `{clones:[]}`; after
+Desktop **View → Reload**, **Settings → Voice** rendered the local voice,
+read-aloud, clones empty state, idle-unload, **Unload now**, Live rows and
+four command shortcuts. Vision review and cropped dark-screen captures are
+in [docs/planning/evidence/rust-pwa/desktop-265-vision.md](docs/planning/evidence/rust-pwa/desktop-265-vision.md).
+
+Since 2026-12-21 the owner's PC runs a patched Desktop 2.6.6 with the message-box buttons; see
+[Buttons in the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+
+Stated limits: stock Desktop does not include
+`native/desktop-composer.patch`, so the inline composer microphone/waveform
+buttons, reserved Live space and composer-anchored orb placement are absent
+(use shortcuts `Ctrl+Alt+V/L/M/S`, message menu and Settings); the plugin
+server ctx lacks `session.active`, `session.inbox` and `session.message`, so
+Live confirms idle from session timestamps, event delivery drives
+completion, and pending cancellation/history confirmation return `"unknown"`
+and can warn "Check the original chat". Light-theme, error/loading,
+narrow-width, live message-menu and active-Live overlay vision remain stated
+limits; physical microphone, speaker and end-to-end Live were not exercised.
+No push was performed.
+
+## 2026-12-14 - "Read aloud failed: Voice is busy" fixed at the cause (card `mxo652fo-3i-tsonr8`)
+
+The owner saw a Desktop toast "Read aloud failed — Local speech failed: Voice is
+busy; wait for the current turn to finish" while a long reply was being read.
+Cause: `say()` in `voice_helper.py` prepares the next two phrases in parallel
+threads. When the warm speech worker is not running, both threads fall back to
+one cold `WebVoice` engine, whose `speak()` refuses a second simultaneous caller
+instead of waiting (`stack/web_voice.py`). `engine_lock` guarded only creating
+the engine, not using it. Fix: the cold-path `speak()` now runs under that lock,
+so the next phrase waits its turn. Regression test
+`test_cold_fallback_prefetch_never_reports_voice_busy` reproduced the exact
+message before the fix and passes after. Python suite 423 tests OK (12 skipped);
+Node suite 691 tests, 688 pass, 0 fail, 3 skipped
+(`docs/planning/evidence/read-aloud-busy-20261214.log`). Desktop spawns the
+helper per reading, so the fix applies on the next read-aloud; it was not
+re-observed in the owner's window.
+
+## 2026-12-09 — Mute button and first turn fixed, verified in a real window; installed R20, owner confirmation pending
+
+Two causes were found in a private Desktop with real clicks and screenshots:
+- **No mute button.** The `live-mic` pill's visibility was decided once,
+  while Live was still starting, and never re-checked. It now reads a
+  `liveRunning` signal.
+- **First turn lost.** The voice helper loaded the speech model (about 9 s
+  cold) before it opened the recorder, while the window already said
+  "hearing you". The recorder now opens first, the level gate covers the
+  load, and the model takes over between turns.
+
+Read-aloud chunks no longer split a sentence that fits, and "Dr." is no
+longer treated as a sentence end. Results on the exact build: Mic on →
+Mic muted (recorder stops) → Mic on (recorder restarts), and both spoken
+turns delivered. Reviewer ACCEPT after four rounds. Installed
+`desktop-voice-fix-r20-20261209` (`44B2E39D…6930`); the owner's Desktop
+loaded it. The button has not been clicked in the owner's own app,
+because that needs the real microphone. Evidence:
+[ws-voice-live-mute-realapp-20261209](docs/planning/operations/ws-voice-live-mute-realapp-20261209.md).
+Open: the owner's preflight timeout ("could not verify the chat in time")
+was not reproduced; the preflight trace now ships, so `renderer.log` will
+show its step timings if it recurs.
+
+## 2026-12-09 — REOPENED: mute button not visible; Live first turn not sent
+
+Owner reports no mute button in the real app and "Live could not verify the
+chat in time. This message was not sent." The R10 closure below was based on
+synthetic tests only and was premature. Plan with real-app acceptance:
+[ws-voice-live-mute-realapp-20261209](docs/planning/operations/ws-voice-live-mute-realapp-20261209.md),
+cards `mxdqaeny-e-0tm5ug` and `mxfsehln-4g-3hkad8`.
+
+## 2026-12-07 — Live mic-mute button and full sentence endings (installed R10, not verified in a real window)
+
+While Live is on in Desktop, a **Mic on / Mic muted** pill sits right after
+the Live pill in the original chat. Muting closes the microphone; Live stays
+on and keeps reading replies; unfinished words return to the draft; unmuting
+listens again. Every spoken clip ends with a short silence (0.35 s after a
+sentence end), so the last word is no longer clipped and periods pause.
+Installed `desktop-voice-natural-r10-20261207`, loaded without a restart.
+Not yet observed: a click in the shared app and the result by ear. See
+[the evidence record](docs/planning/operations/ws-voice-live-mic-mute-20261207.md).
+
+## 2026-12-07 — Natural read-aloud (installed R8)
+
+Owner: read-aloud was slow to start and flat. Owner chose to keep the local
+Kokoro voice and, while Live is on, to ask the agent for short spoken
+replies. Headings, list items and paragraphs now end as sentences; ordinary
+read-aloud starts with its first sentence (silent synthesis of a sample:
+5.2 s → 0.27 s before the first words). After the owner rejected a file on
+every spoken message, the reply style became one session instruction entry
+(`tui-voice-live-reply-style`) added when Live starts and removed when it
+stops. `desktop-voice-natural-r8-20261207` is installed and loaded by the
+running Desktop without a restart. If the app, service or Desktop window
+closes while Live is on, the note can stay in that chat until Live is next
+turned on and off there. Listening quality and the
+agent's actual reply style are not yet observed.
+See [the evidence record](docs/planning/operations/ws-voice-natural-readaloud-20261207.md).
+
+## 2026-12-06 — Desktop Live read-back
+
+Installed `desktop-live-readback-r3-20261206`. Desktop starts reading the
+first available sentence and can prepare the next one while the current
+one is playing. Speaking over a reply drops pending audio without
+stopping the chat. Ordinary read-aloud and terminal Live use their
+existing playback paths. The served bundle and Desktop main's new
+startup marker matched the exact tested build; Desktop and the service
+were not restarted. The installed `npm run check` exited 0 and independent
+review accepted the receipts. Tests used stand-ins, so no audible pause
+length is claimed. See the [read-back evidence](docs/planning/operations/ws-desktop-voice-readback-gap-20261206.md).
+
+## 2026-12-06 — Desktop Live steering follow-up
+
+Installed `desktop-live-auto-steer-r1-20261206` sends finished Desktop Live
+turns as native **Steer** at the next safe model step, not as queued
+follow-ups. Preview is read-only, and the terminal still waits. Desktop's
+own Stop may resume a pending steer despite Voice not asking for a wake;
+the owner chose to keep that native behavior. Desktop loaded the new Voice
+build without reopening or restarting the service. Check the verification
+plan for the installed evidence and acceptance status:
+[Desktop Live auto-steer](docs/planning/operations/desktop-live-auto-steer.md).
+
+## 2026-12-06 — Desktop chat continuity and terminal captions
+
+- Desktop Live stays in the chat where it was started, even when another
+  chat is open in the same window. The bottom strip offers **Return to chat**
+  and **Turn Live off** without showing the original chat's words elsewhere.
+  Closing the original tab, losing its connection or losing its model stops
+  Live. It does not change the chat's model or interrupt a running reply.
+- The terminal shows held words above the message box when the host supports
+  the caption slot. The words never enter the editable box during Live, and
+  the footer is still one row. Manual dictation is unchanged and never sends.
+- Installed `23BEF4FB…4738` and reopened Desktop. The fresh main startup entry,
+  served file and installed file matched the isolated build, with the same
+  background service running before and after. No shared chat or audio was
+  exercised. See [F1–F4 evidence](docs/planning/operations/desktop-live-voice.md#active-parent-goal-follow-up--2026-12-06).
+
+## 2026-12-06 — Live speech and chat-switch follow-ups
+
+- Speech update `77B7B620…DD4C`, tested in a separate Desktop 2.4.3:
+  first playback 2.730 → 1.719 s, median between-clip gap 2.928 → 0.082 s.
+  Two batch boundaries still paused near two seconds. This was local synthesis
+  timed by a silent player, not a listening test. The candidate uses the
+  [matching speech protocol](docs/ARCHITECTURE.md) before starting Live.
+  The same bundle was installed and Desktop reopened; the background service
+  stayed running during that install. After a later restart, the live
+  service returned the exact tested bundle. Playback through the loaded
+  Desktop main was verified in the private window, not the shared one.
+- The same fixture showed a spoken follow-up in the bottom strip during a
+  reply. The message box stayed empty, and Live sent the follow-up after the
+  reply. Full timing, relay and teardown evidence is in
+  [the working plan](docs/planning/operations/desktop-live-voice.md).
+- The installer-managed speech stack now has the corrected recognition
+  adapter. Both disconnected-client tests passed with the installed file and
+  a private fake recognizer. No shared worker had to be restarted.
+- The [feasibility report](docs/planning/operations/ws-desktop-live-chat-switch-20261206.md)
+  predates the continuity change above. The owner dropped the separate
+  manual-dictation switch follow-up; dictation was not changed.
+
+## 2026-12-04 — Desktop Live conversation
+
+- **Owner decisions (2026-12-04, question tool):** Live runs in the Desktop app;
+  turns go to the chat that is open (its agent and composer model); replies are
+  read as a spoken summary (code, tables, file lists skipped with a cue);
+  hands-free with barge-in; live acceptance in an isolated Desktop window, never
+  the shared app. Plan and evidence:
+  `docs/planning/operations/desktop-live-voice.md`,
+  `docs/planning/operations/ws-desktop-live-d1-20261204.md`.
+- **Supersedes** the 2026-11-22 A11 verdict ("rejected for Live on Desktop").
+- **What changed:** `src/live_desktop.ts` (Desktop binding + window controller),
+  `src/main.ts` / `src/ipc.ts` (`conversation` capture on the single microphone
+  reservation, `live` turn event), `src/gui_renderer.tsx` (pill rows, `live`
+  command, read-aloud gate, per-chat unsent words), `src/voice_library.tsx`
+  (real Live tab), `src/keybinds.ts` (`live` is now a rebindable action on both
+  surfaces, default Ctrl+Alt+L), `live_controller.ts` (spoken-summary cues, also
+  used by TUI Live).
+- **Review round 1 (2026-12-04)** requested changes; fixed: remote server =
+  cloud, server-qualified chat keys, full model pin (variant/unavailable/prep),
+  confirmed-only OFF with abandon fallback, bounded interrupt and speech,
+  same-window supersede ends the old request, Read Last/preview refused during
+  Live, line-based spoken summary (any fence length, indented code, unfenced
+  diffs, pipe-less tables, bare file names, digit-start hold), real
+  process-tree test, behavioural bundle tests.
+- **Review round 2 (2026-12-04)** approved D2; fixed for D3–D6: confirmed-only
+  OFF (bounded abandon, listeners always removed, unconfirmed close reported),
+  speech timeout stops its playback, owned replies kept across 8 runs, quoted
+  fences, pipe-less table headers and partial words/URLs never spoken, POSIX
+  process-group teardown (verified for real in WSL Ubuntu).
+- **Review round 3 (2026-12-04)** approved D6; fixed for D3–D5: helper exit ≠
+  recorder exit (Windows job objects for the recorder and the re-exec'd stack
+  helper; main waits for the recorder/group before releasing the microphone),
+  fences inside list items, end-of-stream full stops wait, reply ownership keyed
+  by server+chat+message. Real-helper crash probe: killing only the launcher
+  ends the real ffmpeg recorder tree.
+- **Local evidence (2026-12-04, after round 2, superseded by round 3 below in the plan):** Node 460 tests / 459 pass /
+  0 fail / 1 skipped against the candidate build; Python 323 run / 10 skipped
+  OK; source probe 27/27 plus the real-process test on Windows and on Linux
+  (WSL, source and bundle mode); strict TypeScript 5.9.3 over 56 `.ts` files
+  and the Desktop JSX graph exit 0. Candidate bundle 157,992 bytes, SHA-256
+  `9e169cc217a6d66d1c98967e42865c63d6dd69007039ee89b58725a1e45ff5c0`.
+- **Next:** D7 isolated-Desktop acceptance, then install the same bytes into
+  `dist/`. See the plan for status.
+- **Install (2026-12-04, later), recorded separately from D7:**
+  `dist/gui-experimental.cjs` is now **163,812 bytes**, SHA-256
+  `1a389962071ca817eb326d3386d158176d2eb48962e3440927ca52117a8f4d5f`. It was
+  rebuilt from source byte-identical to the candidate used in D7; `node --check`
+  exit 0. This shows the bytes on disk only: the shared Desktop was not
+  reloaded and loads it on its next start. The previous 117,986-byte bundle is
+  kept for rollback at
+  `artifacts/temp/desktop-live/rollback-gui-experimental-63388e2e.cjs`
+  (scratch, swept after 3 days).
+- **D7 status: open, awaiting re-review.** The first D7 review asked for
+  changes: the retained barge-in evidence showed the late-sentence failure, and
+  the close left a worker that could not be stopped in an orderly way. The
+  isolated rerun (plan "D7 rerun", run-d7c) shows these on the final helper and
+  installed bundle:
+  - barge-in stops speech, and no later sentence plays;
+  - Off while the model streams interrupts the reply;
+  - an orderly close leaves 0 processes.
+  It is not accepted until the Reviewer approves. Also fixed under this plan:
+  Windows `say` is contained in a kill-on-close job, so a stopped sentence
+  cannot play late (memory `say-launcher-race`), and config files with a UTF-8
+  BOM are read correctly (memory `config-bom-fallback`).
+- **2026-12-05, post-close defect:** a bundle installed into a running Desktop reloads the window but not main, and an old main ran plain dictation under a "Live · listening" pill. The fix is a Live handshake: a read-only `status` capability check before anything starts, plus the `conversation` echo with held events. A mismatch refuses with "different versionsâ€¦ quit and reopen OpenCode", and nothing is captured. Live in the shared Desktop needs a full quit and reopen after any install. See the plan's "Post-close defect" section and memory `desktop-main-stale-after-install`.
+- **2026-12-05, installed:** `dist/gui-experimental.cjs` is now SHA-256 `448dfbba3c6adc16cfd2d8136e85a5011b489793e7fe5adff49917427c20ba92` (166,387 bytes, Reviewer-approved, with the Live handshake). The previous bundle is kept for rollback at `artifacts/temp/desktop-live/rollback-gui-experimental-1a389962.cjs`. It takes effect only after OpenCode is fully quit and reopened; Live in the owner's own app is not yet confirmed.
+- **Stated limits:** speech quality by ear and a real microphone are not
+  claimed. D7 was not silent throughout: an earlier run opened the real
+  microphone for about 10 s because of the BOM defect (nothing kept; fixed).
+  Warm workers are Voice's shared model cache. They outlive a window until
+  `warm --stop` or their 30-minute idle limit; whether Desktop quit should stop
+  them is an owner choice.
+- **Open owner question:** should an unreadable config file refuse capture
+  instead of falling back to the default microphone? The Reviewer recommends
+  refusing; unchanged until the owner decides.
 
 ## 2026-11-28 — status snapshot: what the local checks prove
 
@@ -41,7 +355,7 @@
 - **Not verified, and not implied anywhere above:** the packaged Desktop;
   native dictation into the app; read-aloud audio; keybind behaviour inside
   the app; any assisted-Desktop run; the microphone. The owner's 2026-11-27
-  direction (`docs/memory/non-disruptive-testing.md`) forbids taking over the
+  direction (now the veyra-core root skill `skills/non-disruptive-testing/SKILL.md`) forbids taking over the
   shared Desktop or starting test chats, so these stay unverified until
   separately authorised. A local pass is never Desktop proof.
 - **Log bounds (2026-11-28).** `voice.log` (all three writers), `setup.log` and
@@ -640,7 +954,7 @@ above.
 ## 2026-11-16 — live dictation and intermittent pickup repair
 
 - Owner requested live text as speech is heard, fluent/performance improvements,
-  and comparison with `/home/brajam/repos/opencode-ghost`. Inspected its
+  and comparison with `/home/user/repos/opencode-ghost`. Inspected its
   `src/composer.ts` and footer registration in `src/tui.tsx` read-only. Kept its
   useful pattern (footer-anchored composer lookup and native editor mutation),
   not its ghost-placeholder behavior; dictation is real editable draft text.
@@ -743,7 +1057,7 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
   `AGENTS.md`, `MEMORY.md`, this handoff and added the source-backed version-1
   decision `docs/memory/storage-output-routing.md`. Changes remain uncommitted
   for coordinator review; no branch, tag or released file was replaced.
-- Existing `opencode.json` already includes `/home/brajam/repos/AGENTS.md` and
+- Existing `opencode.json` already includes `/home/user/repos/AGENTS.md` and
   `MEMORY.md`; preserved it and `docs/memory/README.md` byte-for-byte.
 - Before a future tool invocation, use
   `tools/artifact_env.py --reserve-bytes N -- command ...`. It checks the H
@@ -1105,9 +1419,9 @@ resumed. Existing checkout/HEAD remains `404e7121b1aacfd1502df5dbe0458638ee43046
 
 - Owner keeps the plugin in the standalone repository `~/repos/tui-voice` and
   asked for global loading. `~/.config/opencode/cli.json`
-  now contains `/home/brajam/repos/tui-voice`; the old plugin directory was
+  now contains `/home/user/repos/tui-voice`; the old plugin directory was
   removed. `opencode plugin list` reports the new path. Load was verified from
-  `/home/brajam`, outside the repository.
+  `/home/user`, outside the repository.
 - The voice button is back in the **prompt footer** after the owner explicitly
   rejected moving it. It uses mouse-down/up with a debounce, is focusable, and
   keeps `Ctrl+Alt+V`, `F9`, and `/dictate` as keyboard paths. A fresh TUI from

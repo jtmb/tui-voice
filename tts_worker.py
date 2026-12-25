@@ -46,7 +46,106 @@ MAX_FRAME = 16 * 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 MAX_TEXT = 1200
 MAX_QUEUED_SPEAK = 8
-DEFAULT_THREADS = 8
+def _physical_cores():
+    """Best-effort physical core count on Linux, Debian and Windows 11.
+
+    Linux sibling sets under /sys are exact. Windows has no stdlib equivalent,
+    so use the logical count and the common SMT ratio.
+    """
+    try:
+        logical = len(os.sched_getaffinity(0))
+    except AttributeError:
+        logical = os.cpu_count() or 1
+    if sys.platform.startswith("linux"):
+        try:
+            paths = list(
+                Path("/sys/devices/system/cpu").glob(
+                    "cpu[0-9]*/topology/thread_siblings_list"
+                )
+            )
+            # Only trust /sys when the affinity mask covers every CPU. A cgroup
+            # or taskset restriction needs the conservative logical/2 fallback.
+            if len(paths) == logical:
+                siblings = {path.read_text().strip() for path in paths}
+                siblings.discard("")
+                if siblings:
+                    return max(1, min(logical, len(siblings)))
+        except OSError:
+            pass
+    return max(1, logical // 2)
+
+
+def _default_threads():
+    """Discover the thread count; never a fixed per-machine value."""
+    return max(1, min(8, _physical_cores()))
+
+
+DEFAULT_THREADS = _default_threads()
+
+SPEECH_RATE_SAMPLE = "The quick brown fox jumps over the lazy dog."
+SPEECH_RATE_FILE = "tts-rate.json"
+
+
+def _rate_cache_path():
+    try:
+        import voice_config
+
+        return voice_config.log_dir() / SPEECH_RATE_FILE
+    except Exception:
+        return Path.home() / ".local/state/tui-voice" / SPEECH_RATE_FILE
+
+
+def measure_and_cache_rate(engine, threads):
+    """Time two syntheses and cache the faster chars/sec for the chunk planner.
+
+    This runs once when the warm worker starts, never per reply. Two samples
+    keep a cold first inference or a load spike from shrinking every later
+    chunk. The helper reads the same file; if it is absent (cold path,
+    different voice) the helper keeps the historical plan.
+    """
+    sample = SPEECH_RATE_SAMPLE
+    measured = None
+    for _ in range(2):
+        started = time.monotonic()
+        result = engine.speak(sample, "heart")
+        elapsed = time.monotonic() - started
+        if elapsed > 0.05 and result:
+            value = len(sample) / elapsed
+            measured = value if measured is None else max(measured, value)
+    if measured is None:
+        return
+    try:
+        model = Path(engine.model)
+        try:
+            stamp = model.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        key = {
+            "model": str(model),
+            "mtime": stamp,
+            "provider": engine.provider,
+            "threads": int(threads),
+            "voice": "heart",
+        }
+        rate = measured
+        path = _rate_cache_path()
+        # Startup can be slower than the steady state (model warm-up, other
+        # load). Keep the best measured capability for this key so a slow
+        # startup does not shrink every later chunk.
+        try:
+            old = json.loads(path.read_text())
+            if old.get("key") == key:
+                rate = max(rate, float(old.get("rate")))
+        except (OSError, ValueError, TypeError):
+            pass
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(
+            json.dumps({"key": key, "rate": rate, "at": time.time()})
+        )
+        os.replace(temp, path)
+    except (OSError, ValueError, TypeError):
+        pass
 START_TIMEOUT = 30.0
 # Worker startup output: 1 MB active + one backup, beside the TTS socket.
 TTS_STARTUP_LOG_LIMIT = log_rotation.TTS_STARTUP_LOG_LIMIT
@@ -114,7 +213,10 @@ def create_session(ort, model, threads, profile_prefix=None):
     options = ort.SessionOptions()
     options.intra_op_num_threads = max(1, int(threads))
     options.inter_op_num_threads = 1
-    options.enable_cpu_mem_arena = False
+    # The worker is long-lived and synthesizes many chunks; the CPU memory
+    # arena avoids re-allocating buffers per inference. Measured on the owner's
+    # i5-6200U: 4.94 s -> 4.24 s average for 60/90-character phrases.
+    options.enable_cpu_mem_arena = True
     if profile_prefix is not None:
         options.enable_profiling = True
         options.profile_file_prefix = str(profile_prefix)
@@ -389,9 +491,12 @@ class KokoroEngine:
     def speak(self, text, identifier):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
             raise ValueError(f"Speak 1..{MAX_TEXT} characters per chunk")
-        self.refresh_clones()
         cloned = identifier.startswith("clone:")
         if cloned:
+            # Clone metadata is only needed for a clone voice. Reloading it for
+            # every ordinary chunk added a disk read and JSON parse to the
+            # critical synthesis path.
+            self.refresh_clones()
             entry = self.clones.get(identifier.split(":", 1)[1])
             if entry is None:
                 raise ValueError("Unknown cloned voice; record it again")
@@ -880,6 +985,7 @@ def main():
     try:
         with worker_lock(path):
             engine = prepare_engine(threads=args.threads, warmup=not args.no_warmup)
+            measure_and_cache_rate(engine, args.threads)
             print(
                 f"warm TTS ready: rss={rss_mb()}MB socket={path}",
                 file=sys.stderr,

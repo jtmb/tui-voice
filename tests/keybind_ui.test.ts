@@ -17,8 +17,6 @@ import {
 import { resolveVoiceBind } from "../src/keybinds.ts"
 import { SETTINGS_TABS } from "../src/settings_tabs.ts"
 
-const desktopSource = readFileSync(new URL("../src/voice_library.tsx", import.meta.url), "utf8")
-const guiSource = readFileSync(new URL("../src/gui_renderer.tsx", import.meta.url), "utf8")
 const tuiSource = readFileSync(new URL("../tui.tsx", import.meta.url), "utf8")
 
 test("a stored bind maps to the Desktop Command value", () => {
@@ -226,36 +224,13 @@ test("leaving the Keybinds tab stops an armed capture", () => {
   }
   assert.match(KEYBIND_CAPTURE_TAB_CHANGED_MESSAGE, /left the Keybinds tab/)
   assert.match(KEYBIND_CAPTURE_TAB_CHANGED_MESSAGE, /shortcut is unchanged/)
-
-  // Source audit: the tab guard clears the action from a reactive effect, and
-  // the window listener is attached only while an action is armed, so the tab
-  // change also detaches it instead of swallowing keys on another tab.
-  assert.match(desktopSource, /captureStopsOnTabChange\(tab\(\), captureAction\(\)\)/)
-  assert.match(desktopSource,
-    /createEffect\(\(\) => \{\s+if \(!captureAction\(\)\) return\s+window\.addEventListener\("keydown", onKeyDown, true\)\s+onCleanup\(\(\) => window\.removeEventListener\("keydown", onKeyDown, true\)\)/)
 })
 
-test("the surfaces use the shared mapping and the capture guard", () => {
-  assert.match(guiSource, /desktopCommandBind\(keybinds\(\), "dictate", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource, /desktopCommandBind\(keybinds\(\), "read-last", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource, /desktopCommandBind\(keybinds\(\), "read-aloud", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource, /desktopCommandBind\(keybinds\(\), "voices", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource, /if \(capturing\(\)\) return false/)
-
+test("the TUI uses the shared mapping and the capture guard", () => {
   assert.match(tuiSource, /tuiCommandBindPair\(voiceKeybinds\(\), "dictate"\)/)
   assert.match(tuiSource, /bind: dictateBinds\[0\] \?\? false/)
   assert.match(tuiSource, /bind: dictateBinds\[1\] \?\? false/)
   assert.match(tuiSource, /keymap\.shortcuts\(id\)/)
-
-  // The host dispatcher is capture-phase; our listener runs earlier on window,
-  // stops the event, and the command getters decline while capture is armed.
-  assert.match(desktopSource, /window\.addEventListener\("keydown", onKeyDown, true\)/)
-  assert.match(desktopSource, /event\.preventDefault\(\)/)
-  assert.match(desktopSource, /event\.stopPropagation\(\)/)
-  assert.match(desktopSource, /captureBlockedReason\(document\.activeElement/)
-  assert.match(desktopSource, /chordFromKeyboardEvent\(event\)/)
-  assert.match(desktopSource, /resolveVoiceBind\(\{action, value, current: props\.keybinds\(\)\}\)/)
-  assert.match(desktopSource, /ctx\.dialogs\.confirm\(/)
 })
 
 test("the restart limitation matches the W5 spike wording", () => {

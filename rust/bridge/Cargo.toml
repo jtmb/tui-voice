@@ -1,0 +1,7 @@
+[package]
+name = "tui-voice-bridge"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tui-voice-protocol = { path = "../protocol" }

@@ -1,6 +1,22 @@
 # Owner rules — tui-voice
 
 These are the current product requirements for the `tui-voice` OpenCode TUI plugin.
+Desktop correction (2026-12-18): the existing chat is the app. Only show
+the orb as an overlay while Live is on. No Voice side panel or controls
+under the chat bar. This supersedes all contrary Desktop instructions
+below. Terminal footer rules apply only to the TUI.
+Desktop composer correction (2026-12-19): keep the microphone inside
+the composer. The blue Live waveform, Send and Stop share one slot.
+Never show the waveform alongside Send or Stop, even during Live.
+Typing does not end Live. The Live shortcut and Settings remain available.
+Neither typing nor finishing dictation presses Send.
+Words while speaking (owner request 2026-12-24): the microphone writes them
+into the message box as you speak. Live shows them beside the orb, never in
+the message box, and then sends them by itself.
+Desktop-only scope (2026-12-18): keep the web UI inside OpenCode Desktop.
+Mobile, phone pairing, and tunnel rollout are cancelled for this release.
+Provide visual and local audio feedback for Live without requiring sound
+or motion to understand the current state.
 Latest explicit owner instructions govern over older notes; system/developer safety
 requirements remain.
 
@@ -77,11 +93,14 @@ requirements remain.
 
 ## Live Conversation
 
-The [Live Conversation policy](docs/memory/live-conversation-pr7.md)
-distinguishes the selected conversation model from local speech processing.
+Source: owner decision 2026-11-22, binding plan W11 (voice tabs, keybinds,
+persistence and Live Conversation), and the dated W11b amendment
+(`docs/planning/operations/ws-w11b-cloud-llm-amendment-20261122.md`) allowing a
+cloud conversation model while speech stays local.
 
-- Live Conversation is **optional and starts Off** on both surfaces. In the
-  **Desktop app**, use the Voice pill row, `Ctrl+Alt+L` (the shared,
+- Live Conversation is **optional and starts Off** on both surfaces. Since the
+  owner decision of 2026-12-04 (plan `docs/planning/operations/desktop-live-voice.md`)
+  it also runs in the **Desktop app**: Voice pill row, `Ctrl+Alt+L` (the shared,
   rebindable `live` voice action) or the Live tab switch. Live's On state is never
   stored, so it never starts by itself after a restart.
 - On Desktop a spoken turn goes to **the chat where you turned Live on**, to
@@ -93,9 +112,26 @@ distinguishes the selected conversation model from local speech processing.
   at every sentence break. It starts a reusable speech worker while listening,
   keeps the configured idle limit, and tries to bring the worker back if it
   unloads. The first available sentence starts without waiting for more text.
-  On Desktop the helper starts with the first sentence in the batch and can
-  prepare the next one while it plays. Gaps can still happen while waiting
-  for text, synthesis, or the next playback request; this is not gapless audio.
+  Desktop starts speaking the first sentence without a look-ahead delay. As
+  more sentences become available, the same helper can prepare one ahead
+  while the current one plays. Speaking over the reply must stop both.
+  Gaps can still happen if the next text or its audio is not ready.
+- While Live is On, the agent is asked to answer in natural spoken
+  sentences (owner decisions 2026-12-07): a short first sentence, a warm tone,
+  no headings, lists, code or paths unless asked. The request is one note in
+  the chat's session instructions, added when Live turns on and removed when
+  it turns off. Nothing is attached to messages; spoken words are sent
+  unchanged.
+- Read-aloud keeps the fast local Kokoro voice (owner decision 2026-12-07; a
+  heavier expressive model was declined). Headings, list items and paragraph
+  ends are read as finished sentences so the voice pauses between them, and
+  ordinary read-aloud starts after the first sentence rather than a paragraph.
+- While Live is On in Desktop, a **Mic on / Mic muted** button sits right
+  after the Live pill in the original chat (owner request 2026-12-07). Muting
+  closes the microphone; Live stays on and keeps speaking replies. Unmuting
+  listens again. Live always starts unmuted.
+- Every spoken clip ends with a short silence (longer after a sentence end)
+  so the last word is never cut off and a period gets a natural pause.
 - Live replies are read as a **spoken summary**: prose is read; code blocks,
   tables and bare file lists are skipped with one short spoken cue each ("Code
   skipped."). Tool output is never spoken. Ordinary read-aloud is unchanged and
@@ -106,22 +142,26 @@ distinguishes the selected conversation model from local speech processing.
   the model's work** (owner decision 2026-12-05, "Stop voice, queue words").
   Only the chat's own Stop control stops running work. A full Live queue stops
   Live and applies the same recovery as Off.
-- **Desktop shows your newest whole recognized words** in the existing Voice
-  footer beside the message box in the original chat. This short preview is
-  read-only; typing, Enter and edits remain yours. Local recognition commits
-  shorter chunks and reuses their text for the final turn, with one bounded
-  worker and no extra recognition pass. It skips short cuts when busy.
+- **Desktop shows your newest whole recognized words** beside the orb in the
+  original chat while you speak. This short preview is read-only; typing,
+  Enter and edits remain yours. One bounded worker also reads the phrase
+  you are still speaking, for the screen only. It must not make the final
+  text wait: it skips that extra reading in a pause, when busy, and when the
+  last reading shows that it would not be done before the pause ends. A
+  reading that has started cannot be stopped, so an engine that stalls can
+  still hold the final text up.
 - **Desktop submits only normally finalized turns.** Each carries its own
-  native message ID and is sent to OpenCode's queue, never as a mid-reply steer.
-  The native queued row is visible while any older reply is still working,
-  including one you typed. Native acceptance clears Live's copy; delivery makes
-  it one chat message. Only matching inbox delivery gives Live ownership of
-  the reply's speech; a newer matching delivery retires the old reply.
-  A busy or unknown chat status at submission never requests a wake to start
-  queued work. A confirmed idle submission can request one. Already queued
-  text can remain queued after the chat's Stop button or at the exact idle
-  boundary. Live never automatically retries a send or withdrawal whose result
-  is uncertain.
+  native message ID and uses OpenCode's **Steer**, not its ordinary queue.
+  A steer can enter the running chat at the next safe model step without
+  aborting the current step or a tool call. Native acceptance clears Live's
+  preview; delivery adds one chat message. Only matching inbox delivery gives
+  Live ownership of the reply's speech; a newer delivery retires the old reply.
+  Voice does not request a wake if the chat is busy or its status is unknown
+  at finalization or dispatch; a confirmed idle submission may request one.
+  This is separate from Desktop's own Stop control, which can resume a
+  pending native steer. [The verification record](docs/planning/operations/desktop-live-auto-steer.md)
+  tracks that deployment constraint. Live never retries an uncertain send
+  or withdrawal.
 - On Desktop, Off or failure stops capture and playback and may withdraw only
   Live's own still-pending message IDs on the original connection. Clear the
   preview first. Return known unsent or confirmed withdrawn words to the
@@ -245,12 +285,12 @@ distinguishes the selected conversation model from local speech processing.
   off or changing mode stops stale capture/playback and keeps unsubmitted
   words. Desktop switching within a window never routes words to the new chat;
   closing the original tab or losing its model/connection stops Live.
-- Desktop Live shows the newest whole words in the existing Voice footer only
-  in the original chat. A normally finalized turn appears as a native queued
-  row while an older reply runs, then as one chat message on delivery. Busy
-  and unknown status never request a wake. Off withdraws only pending Live
-  IDs when confirmed on the original connection. TUI Live still holds turns
-  locally until the reply ends.
+- Desktop Live shows the newest whole words beside the orb only in the
+  original chat. A normally finalized turn uses Steer and enters as
+  one chat message at the next safe model step; it is not a normal queue row.
+  Busy and unknown status never request a wake. Off withdraws only pending
+  Live IDs when confirmed on the original connection. TUI Live still holds
+  turns locally until the reply ends.
 - Plugin survives a full TUI restart.
 - `voice_helper.py doctor` reports audio and speech ready on a clean supported
   OS, and names the exact command when something is missing.

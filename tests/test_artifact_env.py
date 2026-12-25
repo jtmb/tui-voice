@@ -40,6 +40,48 @@ class HMountTests(unittest.TestCase):
 
 
 class NativeGuardTests(unittest.TestCase):
+    def test_rust_admission_requires_both_volumes_and_combined_budget(self):
+        floor = 50_000_000_000
+        for checkout, output, charge, message in [
+            (floor - 1, floor * 2, 0, "checkout"),
+            (floor, floor, 0, "output"),
+            (floor, floor * 2, floor - 1, "ceiling"),
+        ]:
+            with (
+                self.subTest(message=message),
+                patch.object(
+                    artifact_env.shutil,
+                    "disk_usage",
+                    side_effect=[
+                        SimpleNamespace(free=checkout),
+                        SimpleNamespace(free=output),
+                    ],
+                ),
+                self.assertRaisesRegex(RuntimeError, message),
+            ):
+                artifact_env.rust_admission(100, {"charged_bytes": charge})
+
+    def test_rust_paths_are_inside_accounted_output_without_creation(self):
+        with TemporaryDirectory() as temp:
+            project = Path(temp).resolve()
+            run = project / "run"
+            with (
+                patch.object(artifact_env, "PROJECT", project),
+                patch.object(artifact_env, "RUN", run),
+            ):
+                env = artifact_env.environment(report=True, rust=True)
+            for key in (
+                "CARGO_HOME",
+                "RUSTUP_HOME",
+                "CARGO_TARGET_DIR",
+                "TRUNK_STAGING_DIR",
+                "TRUNK_BUILD_DIST",
+            ):
+                self.assertTrue(Path(env[key]).is_relative_to(run))
+            self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
+            self.assertTrue(env["PATH"].startswith(str(run / "cache/cargo/bin")))
+            self.assertFalse(run.exists())
+
     def test_windows_mount_rejects_same_volume_before_path_checks(self):
         with (
             patch.object(artifact_env, "IS_WINDOWS", True),

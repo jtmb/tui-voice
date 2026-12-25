@@ -1,10 +1,9 @@
-// Run the documented standalone Node and Python suites against one bundle.
+// Run the documented standalone Node and Python suites.
 // This command does not build, install, open Desktop, or use an audio device.
 import { spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const cwd = fileURLToPath(new URL("../", import.meta.url))
@@ -16,18 +15,9 @@ if (!python) throw new Error("Python 3 is required to run the voice checks.")
 
 const stack = spawnSync(python[0], [...python.slice(1), "-B", "voice_config.py", "--python"], probe)
 if (stack.status !== 0 || !stack.stdout.trim()) throw new Error("Could not resolve the voice-stack Python.")
-const bundle = realpathSync(resolve(
-  process.env.TUI_VOICE_GUI_BUNDLE ??
-    join(process.env.TUI_VOICE_BUILD_DIR ?? join(cwd, "dist"), "gui-experimental.cjs"),
-))
-if (bundle !== realpathSync(join(dirname(bundle), "gui-experimental.cjs")))
-  throw new Error("The suites need the same gui-experimental.cjs file.")
-console.log("Desktop bundle SHA-256:", createHash("sha256").update(readFileSync(bundle)).digest("hex"))
 const scratch = mkdtempSync(join(tmpdir(), "voice-check-"))
 const env = {
   ...process.env,
-  TUI_VOICE_BUILD_DIR: dirname(bundle),
-  TUI_VOICE_GUI_BUNDLE: bundle,
   TUI_VOICE_LOG_DIR: join(scratch, "logs"),
   TUI_VOICE_ASR_SOCKET: join(scratch, "asr.sock"),
   TUI_VOICE_TTS_SOCKET: join(scratch, "tts.sock"),
@@ -37,13 +27,19 @@ const env = {
     XDG_STATE_HOME: join(scratch, "state"),
   }),
   TMP: scratch, TEMP: scratch, TMPDIR: scratch,
-  GUI_HARNESS_EVIDENCE_DIR: join(scratch, "gui"),
   PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1",
 }
-delete env.VOICE_DESKTOP_SOURCE_PROBE
+// The interpreter was resolved above. An inherited interpreter override
+// makes the installer's synthetic user-owned venv look "external" instead,
+// skipping its ownership checks. Never use real user config in fixtures.
+for (const key of Object.keys(env)) {
+  if (/^TUI_VOICE_(?:PYTHON|ASR_PYTHON|TTS_PYTHON|CONFIG)$/i.test(key)) delete env[key]
+}
+env.TUI_VOICE_CONFIG = join(scratch, "config.json")
 
 function run(label, exe, args) {
-  console.log(`${label}: ${exe === process.execPath ? "node" : "<voice stack Python>"} ${args.join(" ")}`)
+  const runtime = exe === process.execPath ? "node" : label === "Rust" ? "<Python>" : "<voice stack Python>"
+  console.log(`${label}: ${runtime} ${args.join(" ")}`)
   const result = spawnSync(exe, args, { cwd, env, windowsHide: true, stdio: "inherit", timeout: 360_000 })
   if (result.error) console.error(result.error.message)
   console.log(`${label} exit: ${result.status ?? `unavailable (${result.signal ?? "launch failure"})`}`)
@@ -55,7 +51,9 @@ try {
   if (!tests.length) throw new Error("No Node tests found.")
   const node = run("Node", process.execPath, ["--test", ...tests.map(f => `tests/${f}`)])
   const py = run("Python", stack.stdout.trim(), ["-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
-  if (!node || !py) process.exitCode = 1
+  const panel = run("Panel", process.execPath, ["tools/panel_smoke.cjs"])
+  const rust = run("Rust", python[0], [...python.slice(1), "-B", "tools/check_rust.py"])
+  if (!node || !py || !panel || !rust) process.exitCode = 1
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
 }

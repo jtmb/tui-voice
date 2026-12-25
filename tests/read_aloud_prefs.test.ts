@@ -1,4 +1,6 @@
 import { test } from "node:test"
+import fs from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
@@ -28,8 +30,7 @@ import {
   writeSharedReadAloud,
 } from "../src/read_aloud_file.ts"
 
-const guiSource = readFileSync(new URL("../src/gui_renderer.tsx", import.meta.url), "utf8")
-const mainSource = readFileSync(new URL("../src/gui_main.ts", import.meta.url), "utf8")
+const guiSource = readFileSync(new URL("../gui/init.js", import.meta.url), "utf8")
 const tuiSource = readFileSync(new URL("../tui.tsx", import.meta.url), "utf8")
 
 test("read-aloud is Off by default and the host store keys are unchanged", () => {
@@ -40,7 +41,8 @@ test("read-aloud is Off by default and the host store keys are unchanged", () =>
   })
   assert.match(tuiSource, /readAloud: false/)
   assert.doesNotMatch(tuiSource, /readAloud: true/)
-  assert.match(guiSource, /readAloud: false, voice: "heart"/)
+  assert.match(guiSource, /Store\.Value\("readAloud", false\)/)
+  assert.match(guiSource, /Store\.Value\("voice", "heart"\)/)
 })
 
 test("a legacy TUI true value migrates to Off instead of re-enabling speech", () => {
@@ -232,30 +234,13 @@ test("source audit: no non-user writer remains in either surface", () => {
   assert.match(tuiSource, /writeReadAloud\(!currently, "tui-footer"\)/)
   assert.match(tuiSource, /writeReadAloud\(!readAloudEnabled\(\), "tui-row"\)/)
 
-  // Every Desktop read-aloud set goes through the single writer.
-  assert.ok((guiSource.match(/readAloud: plan\.to/g) ?? []).length >= 1)
-  assert.match(guiSource, /planReadAloudWrite\(\{/)
-  assert.match(mainSource, /isReadAloudUserOrigin\(origin\)/)
-  assert.match(mainSource, /"read-aloud write"/)
-  assert.match(guiSource, /toggleAuto\("pill-row"\)/)
-  assert.match(guiSource, /toggleAuto\("desktop-tab", next\)/)
-  assert.match(guiSource, /toggleAuto\("command"\)/)
+  // Desktop 2.6 routes the read-aloud switch through the store; the
+  // host-stub behaviour is covered in tests/desktop_overlay.test.mjs.
+  assert.match(guiSource, /function setSound\(on\) \{\s+enabled\.Set\(on\)/)
+  assert.match(guiSource, /ctx\.AddCommand\(\{ id: "sound", title: "Toggle read-aloud", bind: "ctrl\+alt\+m", run: sound \}\)/)
 
-  // The Read-aloud tab only exposes the existing store, never its own effect.
-  const tabSource = readFileSync(new URL("../src/voice_library.tsx", import.meta.url), "utf8")
-  assert.match(tabSource, /checked=\{props\.readAloud\(\)\}/)
-  // The switch passes its own checked value through, so a same-state callback
-  // is a no-op instead of flipping the flag.
-  assert.match(tabSource, /onChange=\{checked => props\.onSetReadAloud\(checked\)\}/)
-  assert.doesNotMatch(tabSource, /onToggleReadAloud/)
-  assert.match(guiSource, /onSetReadAloud=\{next => toggleAuto\("desktop-tab", next\)\}/)
-  assert.match(guiSource, /function toggleAuto\(origin: ReadAloudUserOrigin, next = !readAloud\(\)\)/)
-  assert.doesNotMatch(tabSource, /createEffect\([^)]*readAloud/)
-  assert.doesNotMatch(tabSource, /prefs\.(set|update)/)
-  // The mount hook wires capture and loads page data, not a read-aloud effect.
-  assert.equal((tabSource.match(/onMount\(/g) ?? []).length, 1)
-  assert.match(tabSource, /onMount\(\(\) => \{\s+const onKeyDown/)
-  assert.doesNotMatch(tabSource, /onMount\([\s\S]{0,400}readAloud/)
+  // The Read-aloud section only exposes the store, never its own effect.
+  assert.match(guiSource, /ui\.switch\(\{ key: "read", checked: enabled\.Get\(\), onChange: e => setSound\(e\.checked\) \}\)/)
 })
 
 test("a same-state read-aloud callback cannot flip the setting", () => {
@@ -536,7 +521,6 @@ test("the shared writer has no synchronous Atomics.wait path", () => {
   assert.doesNotMatch(source, /detail ===/)
   assert.match(source, /kind: "busy"/)
   assert.match(source, /kind: "io"/)
-  assert.match(mainSource, /commitSharedReadAloudAsync/)
 })
 
 test("a write reply older than the adopted record never rewinds the store", () => {
@@ -713,6 +697,34 @@ test("a lock acquisition error is io, not contention", async () => {
     }
   } finally {
     rmSync(root, {recursive: true, force: true})
+  }
+})
+
+test("Windows lock open retries transient EPERM but preserves persistent io", {skip:process.platform!=="win32"}, async t => {
+  const dir=mkdtempSync(join(tmpdir(),"voice-lock-open-"))
+  const file=join(dir,READ_ALOUD_FILE_NAME)
+  const open=fs.openSync
+  let attempts=0
+  let persistent=false
+  try {
+    t.mock.method(fs,"openSync",(...args:Parameters<typeof open>)=>{
+      if(args[0]===file+".lock" && args[1]==="wx" && (++attempts===1 || persistent))
+        throw Object.assign(new Error("lock open denied"),{code:"EPERM",syscall:"open",path:args[0]})
+      return open(...args)
+    })
+    syncBuiltinESMExports()
+    const request={readAloud:true,requestedAt:Date.now(),origin:"desktop-tab",surface:"desktop"} as const
+    assert.equal((await commitSharedReadAloudAsync(request,file)).ok,true)
+    assert.equal(attempts,2)
+    persistent=true
+    const result=await commitSharedReadAloudAsync({...request,requestedAt:request.requestedAt+1,readAloud:false},file)
+    assert.equal(result.ok,false)
+    if(!result.ok) assert.equal(result.error,"io")
+    assert.equal(readSharedReadAloud(file)?.readAloud,true)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+    rmSync(dir,{recursive:true,force:true})
   }
 })
 

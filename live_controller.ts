@@ -15,6 +15,12 @@ export type LiveText = LiveStep & { ordinal: number; delta?: string; text?: stri
 
 type LivePromptOptions = { id?: string; early?: { signal: AbortSignal; park: boolean; onDispatch(): void } }
 
+/** Desktop asks for another settled phrase only when the current player has room. */
+export type LiveSpeechFeed = {
+  take(): string | undefined
+  onAvailable(callback: () => void): () => void
+}
+
 export type LiveDependencies = {
   /** Resolves when the prompt is admitted, not when the answer finishes. */
   prompt(text: string, options?: LivePromptOptions): Promise<unknown>
@@ -26,8 +32,8 @@ export type LiveDependencies = {
   newInboxID?(): string
   /**
    * The chat's own execution state: true while it is running (any reply, typed
-   * or spoken), false when idle, undefined when it cannot be read. Spoken words
-   * wait while it is true and are never sent as a steer.
+   * or spoken), false when idle, undefined when it cannot be read. Terminal
+   * Live holds spoken turns while busy; Desktop admits them without a wake.
    */
   chatBusy?(): boolean | undefined
   /**
@@ -48,6 +54,7 @@ export type LiveDependencies = {
   readAdmission?(id: string, signal: AbortSignal): Promise<"pending" | "delivered" | "unknown">
   /** Resolves after playback. A batched call keeps its settled phrase boundaries. */
   speak(text: string, phrases?: readonly string[]): Promise<void>
+  streamSpeech?(first: string, feed: LiveSpeechFeed): Promise<void>
   stopSpeech(): void
   onState?(state: LivePhase): void
   onError?(error: Error): void
@@ -58,7 +65,7 @@ export type LiveDependencies = {
    */
   onCleanupError?(error: Error): void
   /** Recover words which were never admitted, including a late final after OFF. */
-  onUnsent?(text: string): void
+  onUnsent?(text: string, firstTurn?: number): void
   /**
    * The words Live is holding for the user right now, in speaking order: what is
    * being said (words so far), what was said and waits for the running reply,
@@ -88,6 +95,7 @@ type CaptureTurn = {
 }
 type Segment = { raw: string; consumed: number; ended: boolean; skipBoundary: boolean; lastSequence: number }
 type Response = {
+  firstTurn: number
   floor: number
   cancelled: boolean
   /** The user spoke over this reply: its audio stopped and the rest stays silent; the work continues. */
@@ -122,7 +130,7 @@ type AdmissionResult =
   | {state: "timeout"}
 
 /** A Desktop send may be accepted before its reply even exists. */
-type QueuedTurn = {
+type PendingTurn = {
   id: string
   text: string
   dispatched: boolean
@@ -481,16 +489,26 @@ function summaryLines(value: string, final: boolean): string {
   let suppressed = false
   const cue = (wanted: Cue) => {
     const kind = suppressed ? "code" : wanted
+    proseOpen = false
     if (lastCue !== kind) out.push(LIVE_SPEECH_CUES[kind])
     lastCue = kind
   }
   // Callers pass a line's content after its quote and list markers (or a held
   // tail, which never starts with one), so nothing is stripped here: a leading
   // `2. ` left in the content is the paragraph's own text.
-  const prose = (text: string) => {
+  /** The last entry is paragraph text that a following line may continue. */
+  let proseOpen = false
+  // One entry per block, not per source line: a wrapped paragraph's lines
+  // are joined, so only a real block end (spokenLines) gets a closing mark.
+  const prose = (text: string, join = false) => {
     if (!text.trim()) return
-    if (suppressed) return cue("code")
-    out.push(text)
+    if (suppressed) {
+      proseOpen = false
+      return cue("code")
+    }
+    if (join && proseOpen && out.length) out[out.length - 1] += ` ${text}`
+    else out.push(text)
+    proseOpen = true
     lastCue = undefined
   }
   /** An open fence: its character, length, and how many open containers enclose it. */
@@ -610,6 +628,7 @@ function summaryLines(value: string, final: boolean): string {
       // An ATX heading is a block of its own: no paragraph is open after it.
       paragraph = false
       prose(content) // its `#` marks become spaces in speechText, as before
+      proseOpen = false
       previous = line
       continue
     }
@@ -650,8 +669,9 @@ function summaryLines(value: string, final: boolean): string {
     // this state, so a speech filter (diff, table, file list) cannot change
     // how the next lines are parsed.
     const indentedCode = /^( {4,}|\t)/.test(content) && !paragraph
+    let continues = false
     if (!indentedCode) {
-      const continues = paragraph
+      continues = paragraph
       paragraph = !THEMATIC_BREAK.test(content)
       // A paragraph's lines are kept as CommonMark keeps them: without their
       // leading spaces and tabs (`    [b]: /two` continues a definition list).
@@ -701,20 +721,22 @@ function summaryLines(value: string, final: boolean): string {
       // then read like any line (and skipped as part of the table).
       const next = index + 1 < lines.length ? unquote(lines[index + 1]).text : undefined
       if (next !== undefined && TABLE_DELIMITER.test(next)) {
-        prose(settledPart(content))
+        prose(settledPart(content), continues)
+        proseOpen = false
         table = true
         cue("table")
         previous = line
         continue
       }
       if (next === undefined && !final) {
-        prose(settledPart(content))
+        prose(settledPart(content), continues)
         return out.join("\n")
       }
     }
     // Link reference definitions are invisible in the rendered reply: while the
     // paragraph holds only definitions, nothing of it is spoken.
-    if (paragraphHasText(paragraphText)) prose(content)
+    if (paragraphHasText(paragraphText)) prose(content, continues)
+    else proseOpen = false
     previous = line
   }
   // A tail that is still a prefix of a diff header ("d", "dif", "index") may yet
@@ -730,13 +752,37 @@ function summaryLines(value: string, final: boolean): string {
   const shown = expandIndent(tail ?? "")
   const mayBeDefinition = /^ {0,3}\[/.test(shown) || (paragraph && definitionPending(paragraphText))
   if (tail !== undefined && !fence && !lazyFence && !html && !diff && !table && !mayBeDefinition
-    && !UNDECIDED_LINE.test(shown) && !/^ {0,3}</.test(shown) && !headerPrefix(tail)) {
+    && !UNDECIDED_LINE.test(shown) && !/^ {0,3}</.test(shown) && !headerPrefix(tail)
+    // `===` may still become a Setext underline, which turns the paragraph
+    // above into a heading and is itself never spoken: hold it until decided.
+    && !/^ {0,3}=+[ \t]*$/.test(shown)) {
     // Only settled text of an unfinished line: whole sentences (or whole words of
     // a very long run) before any pipe, so a growing word or URL is never spoken
     // and then retracted.
-    prose(settledPart(tail))
+    // An unfinished line continues the open paragraph unless it is a heading,
+    // which interrupts it (list markers and quotes are held above).
+    prose(settledPart(tail), paragraph && !ATX_HEADING.test(shown))
   }
   return out.join("\n")
+}
+
+const SPOKEN_LINE_END = /[.!?:;,…]["'”’)\]]*\s*$/
+
+/**
+ * A heading, list item or short line has no closing punctuation, so joining
+ * lines with spaces ran them into one flat sentence ("Summary The fix works").
+ * End each finished line as speech would, so the voice pauses and resets its
+ * intonation. A trailing line that may still grow is left alone; the mark is
+ * only ever appended at its end, so already spoken text never changes.
+ */
+function spokenLines(text: string, final: boolean) {
+  const lines = text.split("\n")
+  return lines.map((line, index) => {
+    // Emphasis and heading marks are dropped later; test the words themselves.
+    const value = line.replace(/[\s*_`#>]+$/, "")
+    if (!value.trim() || (!final && index === lines.length - 1) || SPOKEN_LINE_END.test(value)) return line
+    return `${value}.`
+  }).join("\n")
 }
 
 /** Hold incomplete Markdown constructs so later deltas cannot revise spoken text. */
@@ -750,7 +796,7 @@ export function speechText(value: string, final: boolean) {
     if (incompleteLink) text = text.slice(0, incompleteLink.index)
     text = text.replace(/`{1,2}$/, "")
   }
-  return text
+  return spokenLines(text, final)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, " ")
@@ -913,6 +959,7 @@ export class LiveConversationController {
   private speech: { text: string; epoch: number }[] = []
   private speechChars = 0
   private speaking = false
+  private offerSpeech: (() => void) | undefined
   private playingEpoch = -1
   private lastState: LivePhase | undefined
   private admissionTimeoutMs: number
@@ -921,10 +968,11 @@ export class LiveConversationController {
   private idleTicks = 0
   /** The words being handed to the model until it accepts or refuses them. */
   private admitting = ""
-  private readonly earlyQueue: boolean
-  private readonly pending = new Map<string, QueuedTurn>()
+  private readonly earlyAdmission: boolean
+  private readonly recoverOnClose: boolean
+  private readonly pending = new Map<string, PendingTurn>()
   private pendingText = 0
-  private sending: QueuedTurn | undefined
+  private sending: PendingTurn | undefined
   private lastDeliverySequence = -1
   private earlyClosing = false
   private earlyRecoveryReady = false
@@ -934,12 +982,14 @@ export class LiveConversationController {
   private lastViewStatus: LiveViewStatus = "saying"
 
   constructor(deps: LiveDependencies, options: {
-    muted?: boolean; admissionTimeoutMs?: number; holdPollMs?: number; earlyQueue?: boolean; inboxCleanupMs?: number
+    muted?: boolean; admissionTimeoutMs?: number; holdPollMs?: number; earlyAdmission?: boolean; inboxCleanupMs?: number
+    recoverOnClose?: boolean
   } = {}) {
     this.deps = deps
     this.muted = options.muted ?? false
-    this.earlyQueue = options.earlyQueue === true && !!deps.newInboxID
-    this.admissionTimeoutMs = options.admissionTimeoutMs ?? (this.earlyQueue ? DESKTOP_ADMISSION_TIMEOUT_MS : DEFAULT_ADMISSION_TIMEOUT_MS)
+    this.earlyAdmission = options.earlyAdmission === true && !!deps.newInboxID
+    this.recoverOnClose = options.recoverOnClose === true
+    this.admissionTimeoutMs = options.admissionTimeoutMs ?? (this.earlyAdmission ? DESKTOP_ADMISSION_TIMEOUT_MS : DEFAULT_ADMISSION_TIMEOUT_MS)
     this.holdPollMs = options.holdPollMs ?? DEFAULT_HOLD_POLL_MS
     this.inboxCleanupMs = options.inboxCleanupMs ?? DEFAULT_ADMISSION_TIMEOUT_MS
     this.state()
@@ -961,38 +1011,37 @@ export class LiveConversationController {
     }
     let turn = this.turns.get(id)
     if (!turn) {
-      if ((!this.earlyQueue || !this.stopped) && this.turns.size + this.pending.size >= MAX_PENDING_TURNS) {
+      if ((!this.earlyAdmission || !this.stopped) && this.turns.size + this.pending.size >= MAX_PENDING_TURNS) {
         // A queue problem is Live's, not the model's: stop Live and keep every
         // word. Closing does the same id-only clean-up as OFF and never cancels
         // the agent's running work (Live never interrupts the chat).
-        this.fail(new Error(this.earlyQueue
+        this.fail(new Error(this.earlyAdmission
           ? "Live's waiting messages are full. Known unsent words stay in the original chat."
           : this.blocked()
           ? "Too many spoken turns are waiting for the agent to finish. Live stopped; what you said is in the message box. The agent's work was not cancelled."
           : "Live recognition fell behind. Stop and restart live conversation."))
-        if (!this.earlyQueue && event.event === "turn") {
+        if (!this.earlyAdmission && event.event === "turn") {
           // Record this turn before restoring its words so a repeated overflow
           // final cannot hand the same words to the draft twice.
           this.overflowFinals.add(id)
           const decision = classifyLiveTurn(event.text || "")
-          if (decision.kind !== "drop") this.deps.onUnsent?.(decision.text)
+          if (decision.kind !== "drop") this.deps.onUnsent?.(decision.text, id)
         }
-        if (!this.earlyQueue) return
+        if (!this.earlyAdmission) return
       }
       // After Desktop closes, only the final texts from the helper's bounded
       // drain can add new rows. An overflowing final goes into the ordered
       // draft recovery, not to the server or ahead of older withdrawals.
-      if (this.earlyQueue && this.stopped && event.event !== "turn") return
+      if (this.earlyAdmission && this.stopped && event.event !== "turn") return
       turn = { ended: false }
       this.turns.set(id, turn)
     }
     if (event.event === "speech_start") {
       if (this.stopped || turn.ended || this.activeTurns.has(id)) return
       this.activeTurns.add(id)
-      // Owner decision 2026-12-05 ("Stop voice, queue words"): speaking
-      // silences the spoken answer at once but never cancels the model's
-      // work. Desktop may send to the native queue; the terminal still holds
-      // its words until this reply finishes.
+      // Barge-in only silences audio. A finished Desktop turn may steer at
+      // the next host step, but speaking never interrupts work. The terminal
+      // still holds its words until the reply finishes.
       this.silenceResponse()
     } else if (event.event === "speech_end") {
       turn.ended = true
@@ -1001,10 +1050,10 @@ export class LiveConversationController {
       if (turn.text !== undefined) return
       turn.ended = true
       const decision = classifyLiveTurn(event.text || "")
-      if (turn.returnOnly && !this.earlyQueue) {
+      if (turn.returnOnly && !this.earlyAdmission) {
         // The words were spoken before the reply ended for a reason other than
         // the user's Stop; they go back to the draft whenever the transcript lands.
-        if (decision.kind !== "drop") this.deps.onUnsent?.(decision.text)
+        if (decision.kind !== "drop") this.deps.onUnsent?.(decision.text, id)
         this.turns.delete(id)
         this.activeTurns.delete(id)
         this.overflowFinals.add(id)
@@ -1015,22 +1064,22 @@ export class LiveConversationController {
       }
       // Only a real turn is submitted. Ambiguous lone annotations go to the
       // draft now and never join a later prompt; known-marker-only turns drop.
-      const returning = this.earlyQueue && (turn.returnOnly || this.stopped)
+      const returning = this.earlyAdmission && (turn.returnOnly || this.stopped)
       turn.text = decision.kind === "submit" || (returning && decision.kind === "unsent") ? decision.text : ""
-      if (!returning && decision.kind === "unsent") this.deps.onUnsent?.(decision.text)
-      if (!returning && this.earlyQueue) turn.park = this.shouldPark()
+      if (!returning && decision.kind === "unsent") this.deps.onUnsent?.(decision.text, id)
+      if (!returning && this.earlyAdmission) turn.park = this.shouldPark()
       this.activeTurns.delete(id)
     }
-    if (this.stopped) this.restoreReady()
+    if (this.stopped && !this.recoverOnClose) this.restoreReady()
     else void this.drain()
     this.state()
     this.publishView()
   }
 
-  /** The local preview is never the native queue. */
+  /** The local preview is not a server inbox item. */
   private view(): [string, LiveViewStatus] {
     if (this.stopped) return ["", "saying"]
-    if (this.earlyQueue) {
+    if (this.earlyAdmission) {
       const latest = [...this.turns].sort((a, b) => b[0] - a[0])
         .find(([, turn]) => !turn.returnOnly && (turn.text ?? turn.partial))?.[1]
       if (latest) return [latest.text ?? latest.partial ?? "", latest.text === undefined ? "saying" : "sending"]
@@ -1069,21 +1118,22 @@ export class LiveConversationController {
       return
     }
     const returned: string[] = []
+    let firstTurn: number | undefined
     for (const [id, turn] of [...this.turns].sort((a, b) => a[0] - b[0])) {
       const words = turn.text !== undefined ? turn.text : turn.partial
-      if (words) returned.push(words)
+      if (words) { firstTurn ??= id; returned.push(words) }
       this.turns.delete(id)
       this.activeTurns.delete(id)
       this.overflowFinals.add(id)
     }
     this.publishView()
-    if (returned.length) this.deps.onUnsent?.(returned.join(" "))
+    if (returned.length) this.deps.onUnsent?.(returned.join(" "), firstTurn)
     this.state()
   }
 
   /** The server delivered a pending message: if it is Live's, its reply follows. */
   inboxDelivered(event: LiveIdentity & { inboxID: string }) {
-    if (this.earlyQueue) {
+    if (this.earlyAdmission) {
       const pending = this.pending.get(event.inboxID)
       if (pending) this.noteAdmission(pending, "delivered")
       // Every newer delivery is a reply ownership boundary, not every busy
@@ -1124,14 +1174,14 @@ export class LiveConversationController {
   }
 
   inboxEnqueued(event: { inboxID: string }) {
-    if (!this.earlyQueue) return
+    if (!this.earlyAdmission) return
     const pending = this.pending.get(event.inboxID)
     if (pending?.state === "sending") this.noteAdmission(pending, "pending")
   }
 
   /** A pending message was cancelled by someone else: no reply is coming from it. */
   inboxCancelled(event: LiveIdentity & { inboxID: string }) {
-    if (this.earlyQueue) {
+    if (this.earlyAdmission) {
       const pending = this.pending.get(event.inboxID)
       if (pending) this.noteAdmission(pending, "cancelled")
       return
@@ -1146,7 +1196,7 @@ export class LiveConversationController {
   }
 
   executionStarted(identity: LiveIdentity = {}) {
-    if (this.earlyQueue) {
+    if (this.earlyAdmission) {
       const sequence = identity.sequence
       if (!this.stopped && (!Number.isFinite(sequence) || sequence! > this.latestSequence)) {
         this.retireEarlyReply(Number.isFinite(sequence))
@@ -1164,7 +1214,7 @@ export class LiveConversationController {
   }
 
   stepStarted(event: LiveStep) {
-    if (this.earlyQueue && (!Number.isFinite(event.sequence) || event.sequence! <= this.latestSequence)) return false
+    if (this.earlyAdmission && (!Number.isFinite(event.sequence) || event.sequence! <= this.latestSequence)) return false
     const response = this.accept(event)
     if (!response || response.finished || !event.assistantMessageID || this.blockedMessages.has(event.assistantMessageID)) return false
     response.messages.add(event.assistantMessageID)
@@ -1177,7 +1227,7 @@ export class LiveConversationController {
   stepEnded(event: LiveStep & { finish: string }) {
     // A normal final step ends speech ownership even if the host never
     // reports the following delivery. Tool calls may continue this reply.
-    if (!this.earlyQueue || event.finish !== "stop" ||
+    if (!this.earlyAdmission || event.finish !== "stop" ||
         !Number.isFinite(event.sequence) || event.sequence! <= this.latestSequence) return
     const reply = this.accept(event)
     if (reply?.messages.has(event.assistantMessageID)) {
@@ -1203,7 +1253,7 @@ export class LiveConversationController {
     // back to the draft. An older notice (a replay) is not a new interruption.
     const fresh = !Number.isFinite(identity.sequence) || identity.sequence! > this.latestSequence
     const response = this.accept(identity)
-    if (this.earlyQueue) {
+    if (this.earlyAdmission) {
       if (this.stopped || !fresh) return
       if (identity.outcome === "failed") {
         this.fail(new Error(identity.reason || "The selected model could not finish its live response."))
@@ -1215,8 +1265,8 @@ export class LiveConversationController {
           this.fail(new Error("Live stopped because the chat was interrupted. Its pending messages are being checked."))
           return
         }
-        // Don't wake the queue behind the chat's Stop control. Abort local
-        // preflight and keep already accepted messages in the host's queue.
+        // Respect the chat's Stop control. Abort local preflight; already
+        // accepted input is still owned by the host and must not be resent.
         for (const item of this.pending.values()) item.abort.abort()
         for (const turn of this.turns.values()) turn.returnOnly = true
         this.publishView()
@@ -1285,9 +1335,11 @@ export class LiveConversationController {
     if (!this.stopped) {
       this.stopped = true
       this.stopHoldWatch()
-      if (this.earlyQueue) this.closeEarly()
+      if (this.earlyAdmission) this.closeEarly()
       else this.cancelResponse()
-      this.restoreReady()
+      // Native capture detaches before stop and calls captureClosed after
+      // withdrawal. Do not return later held words ahead of that result.
+      if (!this.recoverOnClose) this.restoreReady()
       this.state()
     }
     await this.barrier
@@ -1370,13 +1422,36 @@ export class LiveConversationController {
   }
 
   private async play() {
-    if (this.speaking || this.stopped || this.muted) return
+    if (this.stopped || this.muted) return
+    if (this.speaking) { this.offerSpeech?.(); return }
     this.speaking = true
     try {
       while (this.speech.length && !this.stopped && !this.muted) {
         const phrase = this.speech.shift()!
         this.speechChars -= phrase.text.length
         if (phrase.epoch !== this.audioEpoch) continue
+        if (this.deps.streamSpeech) {
+          this.playingEpoch = phrase.epoch
+          this.state()
+          try {
+            await this.deps.streamSpeech(phrase.text, {
+              take: () => {
+                if (this.stopped || this.muted || phrase.epoch !== this.audioEpoch ||
+                    this.speech[0]?.epoch !== phrase.epoch) return
+                const next = this.speech.shift()!
+                this.speechChars -= next.text.length
+                return next.text
+              },
+              onAvailable: callback => {
+                this.offerSpeech = callback
+                return () => { if (this.offerSpeech === callback) this.offerSpeech = undefined }
+              },
+            })
+          } catch (error) {
+            if (phrase.epoch === this.audioEpoch && !this.stopped && !this.muted) this.fail(asError(error))
+          } finally { this.offerSpeech = undefined }
+          continue
+        }
         // Everything already waiting from the same epoch goes with it, up to the cap.
         const phrases = [phrase.text]
         let chars = phrase.text.length
@@ -1420,7 +1495,7 @@ export class LiveConversationController {
   private restoreResponseText(response: Response) {
     if (response.textRestored) return
     response.textRestored = true
-    this.deps.onUnsent?.(response.text)
+    this.deps.onUnsent?.(response.text, response.firstTurn)
   }
 
   /** A reply Live sent that is still running: new spoken words wait for it. */
@@ -1630,7 +1705,7 @@ export class LiveConversationController {
   }
 
   private async drain() {
-    if (this.earlyQueue) return this.drainEarly()
+    if (this.earlyAdmission) return this.drainEarly()
     if (this.draining || this.stopped) return
     this.draining = true
     try {
@@ -1653,6 +1728,7 @@ export class LiveConversationController {
       })
       const inboxID = this.deps.newInboxID?.()
       const response: Response = {
+        firstTurn: entries[0]![0],
         floor: this.latestSequence, cancelled: false, silenced: false, text,
         ...(inboxID ? { inboxID } : {}),
         delivered: !inboxID, textRestored: false,
@@ -1680,7 +1756,7 @@ export class LiveConversationController {
           // The turn was dispatched but never confirmed. Keep the words for a
           // retry and settle instead of staying in "thinking" forever.
           response.executing = result.state !== "rejected"
-          this.restoreResponseText(response)
+          if (!this.recoverOnClose || result.state === "rejected") this.restoreResponseText(response)
           if (!this.stopped) {
             this.fail(result.state === "timeout"
               ? new Error("The model did not confirm the spoken turn in time. Live stopped waiting; the request may still be running.")
@@ -1691,7 +1767,7 @@ export class LiveConversationController {
         this.admitting = ""
         this.publishView()
         response.executing = uncertainAdmission(error)
-        this.restoreResponseText(response)
+        if (!this.recoverOnClose || !response.executing) this.restoreResponseText(response)
         if (!this.stopped) this.fail(asError(error))
       }
     } finally {
@@ -1702,7 +1778,7 @@ export class LiveConversationController {
     }
   }
 
-  private noteAdmission(item: QueuedTurn, state: QueuedTurn["state"]) {
+  private noteAdmission(item: PendingTurn, state: PendingTurn["state"]) {
     if (this.pending.get(item.id) !== item) return
     item.state = state
     item.accepted()
@@ -1711,7 +1787,7 @@ export class LiveConversationController {
     this.state()
   }
 
-  private removePending(item: QueuedTurn) {
+  private removePending(item: PendingTurn) {
     if (this.pending.get(item.id) !== item) return
     this.pending.delete(item.id)
     this.pendingText -= item.text.length
@@ -1723,7 +1799,7 @@ export class LiveConversationController {
     for (const id of reply.messages) this.blockedMessages.add(id)
     while (this.blockedMessages.size > 128) this.blockedMessages.delete(this.blockedMessages.values().next().value!)
     this.response = null
-    // Queue delivery can happen far faster than local playback. Keep the
+    // Inbox delivery can happen far faster than local playback. Keep the
     // already accepted audio of a finished reply, without accepting late text.
     if (!keepFinishedAudio || !reply.finished) this.clearSpeech()
   }
@@ -1759,7 +1835,7 @@ export class LiveConversationController {
         let accept!: () => void
         let refuse!: (reason: unknown) => void
         const admission = new Promise<void>((resolve, reject) => { accept = resolve; refuse = reject })
-        const item: QueuedTurn = {id, text, dispatched: false, state: "sending", abort: new AbortController(), admission, accepted: accept}
+        const item: PendingTurn = {id, text, dispatched: false, state: "sending", abort: new AbortController(), admission, accepted: accept}
         // Install the record before either the view or the transport can emit
         // a synchronous acknowledgement, delivery or Stop.
         this.pending.set(id, item)
@@ -1816,7 +1892,7 @@ export class LiveConversationController {
     }
   }
 
-  private async readEarlyAdmission(item: QueuedTurn, deadline?: AbortSignal) {
+  private async readEarlyAdmission(item: PendingTurn, deadline?: AbortSignal) {
     const cancel = new AbortController()
     const signal = deadline ? AbortSignal.any([deadline, cancel.signal]) : cancel.signal
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -1914,9 +1990,9 @@ export class LiveConversationController {
     this.faulted = true
     this.stopped = true
     this.stopHoldWatch()
-    if (this.earlyQueue) this.closeEarly()
+    if (this.earlyAdmission) this.closeEarly()
     else this.cancelResponse()
-    this.restoreReady()
+    if (!this.recoverOnClose) this.restoreReady()
     this.state()
     this.deps.onError?.(error)
   }

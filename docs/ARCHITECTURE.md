@@ -1,8 +1,11 @@
 # Architecture
 
-`tui-voice` is a local OpenCode plugin with a TUI half and a Desktop GUI half.
-It has no server part and no network service of its own beyond the loopback
-worker transport described below.
+`tui-voice` is a local OpenCode plugin with a TUI half, a Desktop GUI
+half, and for OpenCode Desktop 2.6 a server half that registers the
+Desktop RPC. It has no network service of its own beyond the loopback
+worker transport and the Desktop 2.6 per-process token broker
+(`src/desktop_auth.ts`) described below; the native source build's optional
+`/api/voice-desktop` listener is described separately.
 
 ## Files
 
@@ -15,19 +18,66 @@ worker transport described below.
 | `openvoice_clone.py` | OpenVoice v2 ONNX tone-color conversion and reference embedding cache |
 | `clone_store.py` | Cloned-voice library location, `clones.json` validation and atomic writes |
 | `voices.ts` | Shared curated Kokoro voice list for the TUI and Desktop surfaces |
-| `src/gui.tsx`, `src/main.ts` | Desktop composer pill, commands and voice library; main owns the local helper children |
+| `src/index.ts`, `src/desktop_rpc.ts`, `src/desktop_auth.ts`, `src/desktop_runtime.ts` | Desktop 2.6 server half: plugin `tui-voice` registers RPC `tui-voice.desktop` (`request`, `status`), gates `request` on a loopback-issued per-process token, and shares one local channel, preview and worker runtime across locations |
+| `src/native_live_ctx.ts` | Live conversation binding over the plugin context's `session`, `provider`, `model` and `event` APIs |
+| `src/plugin_runtime.ts`, `src/voice_release.ts` | Resolves the local speech stack and the receipt-pinned Voice release (`TUI_VOICE_RELEASE` or the plugin data directory) |
+| `gui/init.js`, `gui/plugin.toml`, `gui/composer-controls.js` | Desktop 2.6 Psychoscript window half (contract 1.21): Settings page, commands, overlay, message menu, the `Server.RpcAsync` client with its loopback token fetch and native `/api/voice-desktop` fallback; `composer-controls.js` is the shared toolbar selector |
+| `tools/install_desktop_release.py` | Verifies a `build_voice.py` release (receipt hashes, safe names, no extra files or links), installs it idempotently with `receipt.sha256` and copies generated `gui/release.js` |
 | `live_mode.ts`, `live_controller.ts`, `opencode_live.ts` | Live conversation run lifecycle, turn scheduling/barge-in/spoken summary, and the OpenCode v2 adapter (shared by TUI and Desktop) |
-| `src/live_desktop.ts` | Desktop Live binding and window controller: pinned chat and connection, main-process audio, native queue admission |
-| `package.json` | `./tui` and `./gui-experimental` entrypoints |
+| `package.json` | `.` (server), `./tui` and `./gui-experimental` (`gui/plugin.toml`) entrypoints |
 | `README.md` | Product page for users |
 | `INSTALL.md` | Install guide: global vs project-local scope |
 | `rules.md` | Current owner contract |
 | `HANDOFF.md` | Current state and limits |
 | `docs/` | This documentation |
 
+The earlier Desktop 2.5 main-process Ipc modules (`src/main.ts`, `src/ipc.ts`,
+`src/gui_main.ts`, `src/read_aloud_sync.ts`, `src/keybind_sync.ts`), the
+legacy Desktop Live binding (`src/live_desktop.ts`, `src/speech_progress.ts`),
+the Solid renderer helpers (`src/desktop_draft.ts`, `src/stall_guard.ts`,
+`src/pending_buffer.ts`) and their tests were removed on 2026-12-21
+(card 12.5 DoD 1). Desktop 2.6 uses `src/index.ts` and `gui/init.js` only.
+
 The TUI half is loaded globally from `~/.config/opencode/cli.json` by absolute
 path. The Desktop half is the `./gui-experimental` export and is loaded by the
 Desktop host; both share the helper, the voice list and the warm workers.
+
+For OpenCode Desktop 2.6, `package.json` exposes `"."` (`src/index.ts`) and
+`"./gui-experimental"` → `gui/plugin.toml` (Psychoscript contract 1.21,
+entry `init.js`). The server half registers RPC `tui-voice.desktop`
+(`request`, `status`) and shares one runtime across locations
+(`src/desktop_runtime.ts`, `src/desktop_channel.ts`). Because any
+authenticated API caller can reach plugin RPC, `request` requires a
+per-process token from the loopback-only broker in `src/desktop_auth.ts`
+(`status` reports its ephemeral `desktopPort` without side effects); the
+window fetches the token with `Http.FetchAsync` and calls
+`Server.RpcAsync("tui-voice.desktop", "request", { body, token }, options)`,
+unwrapping `{status, body}`. When the RPC route is absent it falls back to
+the native source build's `POST /api/voice-desktop` route through
+`Server.RequestAsync`. `src/native_live_ctx.ts` binds Live through the
+plugin context's `session.get/prompt/instructions`, `provider.get`,
+`model.list` and `event.subscribe`; without `session.active` it reads
+whether the chat is working from the session's `time.busy`/`time.idle`
+markers. A working chat starts Live too (see Desktop steering below); only an
+unreadable state refuses. A refusal is a `LiveAdapterError` whose plain words
+travel as `reason` in the 409, listen and cancel answers; any other failure to
+start gets one fixed sentence there. The release is
+loaded from `TUI_VOICE_RELEASE` or `<data home>/tui-voice/release` only when
+`receipt.sha256` pins `release.json` and every file hash matches;
+`tools/install_desktop_release.py` installs it and copies generated
+`gui/release.js`.
+
+Two stock Desktop 2.6.5 limits are recorded in
+[Native installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app):
+the inline composer microphone/waveform controls, reserved Live space and
+composer-anchored orb placement come from `native/desktop-composer.patch`,
+which the stock app does not include
+([build and install](NATIVE-INSTALL.md#buttons-in-the-message-box-windows)); and the plugin server context has no
+`session.active`, `session.inbox` or `session.message`, so pending
+cancellation and history confirmation return `"unknown"` and can warn
+"Check the original chat". A changed manifest or GUI needs a server location
+reload plus a Desktop window reload (View → Reload) so the plugin host
+fetches `/api/plugin` again.
 
 ## Load and registration
 
@@ -120,16 +170,16 @@ Ctrl+Alt+L / Voice pill or footer / Live tab switch   (Off by default)
 LiveConversationMode (live_mode.ts) + LiveConversationController (live_controller.ts)
         │   shared by both surfaces; the host binding differs:
         │   TUI      → opencode_live.ts over the TUI context
-        │   Desktop  → src/live_desktop.ts maps ctx.sessions / ctx.screen.composer.model()
-        │              / session.server.client + data onto the same adapter
+        │   Desktop  → gui/init.js overlay + src/desktop_channel.ts over the
+        │              `tui-voice.desktop` RPC, bound by src/native_live_ctx.ts
         ▼
 voice_helper.py listen --silence S   (TUI: spawned directly;
-        │                             Desktop: main's `dictation` Ipc with conversation:true,
+        │                             Desktop: server channel via gui/init.js,
         │                             one microphone reservation shared with dictation)
         ▼
 speech_start / partial / speech_end / turn  ──▶ controller ──▶ session.prompt (original chat, its model)
    │                                  │
-   │                                  └─ onView(text, status) ──▶ Desktop: existing Voice footer
+   │                                  └─ onView(text, status) ──▶ Desktop: words beside the orb
    └─ partial: words from committed audio (helper: live_conversation.py,
        opted in with `--partials`; Desktop also requests `--fast-preview`)
                                              matching inbox delivery, then reply text
@@ -137,27 +187,53 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
                                          speechText(): prose read; code, tables and
                                          bare file lists → "Code/Table/File list skipped."
                                                           ▼
-                                         voice_helper.py say (TUI) / main `speak` Ipc (Desktop)
+                                         voice_helper.py say (TUI) / server `speak` through
+                                         gui/init.js Audio.PlayBytesAsync (Desktop)
 ```
 
+> The handshake, steering and teardown notes below sometimes say "main" or
+> "window" for the earlier Desktop 2.5 split. In Desktop 2.6 the same rules
+> live in `src/desktop_channel.ts`, `src/native_live_ctx.ts` and `gui/init.js`;
+> the 2.5 main-process Ipc was removed on 2026-12-21.
+
 - **Live words on screen.** `onView(text, status)` feeds a short label of
-  the newest recognized words to the existing Desktop Voice footer
-  (`showLiveWords` in `src/gui_renderer.tsx`), beside the original chat's
-  message box. It prefers complete words and fits a suffix of whole characters
+  the newest recognized words to the Desktop 2.6 overlay in `gui/init.js`,
+  above the orb in the original chat. `desktopChannel` keeps the latest words
+  with a change number (`seen`); the window's `listen` poll, five times a
+  second, gets them only when they changed. It prefers complete words and fits a suffix of whole characters
   for unspaced text. It's read-only and clears accepted text when the native inbox
-  takes over. It clears before draft recovery. In another chat, `window.bottom`
-  carries status and **Return to chat** / **Turn Live off** without words.
+  takes over. It clears before draft recovery. Another chat shows
+  the orb, its status and the way back, without words.
   The TUI still shows a read-only line at `session.composer.top` when that slot
   is mounted. It fits the latest words, hides outside the original session,
   and keeps the footer one row tall. Without the slot, TUI Live works without
   captions. A helper exit before a final can recover its last unsent partial.
+- **Dictated words on screen (Desktop).** Dictation `partial` events take the
+  same `listen` poll. `dictationDraft` in `gui/composer-controls.js` owns only
+  the text it wrote: a correction replaces that text, and after an edit or a
+  send every word already shown belongs to the person and is not written
+  again. The host applies edits a moment later and drops them while Settings
+  is open, so an edit counts only once its text was seen, and no second edit is worked
+  out while one is on its way (150 ms at most; an app that takes longer could
+  show words twice). The final transcript
+  goes through the same rules. A dictation that fails keeps its words.
+- **Reading the open phrase.** A cut needs a gap of at most -58 dBFS, which a
+  normal room rarely has, so Live could show nothing until the pause (7.7 s
+  measured on computer-made speech with -55 dBFS noise). The helper therefore
+  also reads the phrase still being spoken, for the screen only. It starts
+  only while a voice is heard and no other work waits, and only when the last
+  reading, scaled to the length of the phrase, says it will be done 0.2 s
+  before the pause that ends a turn is over, and in 0.6 s at most. A slow
+  computer therefore does one early reading and no more. A running reading
+  cannot be stopped: if the engine stalls, the final waits for it. The final reads the phrase again, whole. Measured after: first
+  words at 0.8 s, the same final text at the same time.
 - **Desktop fast preview.** The helper cuts shorter, non-overlapping chunks
   at quiet gaps. The final reuses the same recognition results, and repeated
   words across a short cut are not removed as duplicates. The existing hard
   chunk limit stays in place when there is no clear gap. A single worker handles
   recognition, and short
   cuts are skipped under load. The TUI's chunking is unchanged. Earlier
-  speculative reads of the same audio were rejected: they could delay a final,
+  unlimited speculative reads of the same audio were rejected: they could delay a final,
   make a busy recognizer look absent, or leave abandoned audio queued. The
   earlier Desktop strip was measured in Chromium at 260 px; that measurement
   does not cover the Voice footer. The worker was also hardened:
@@ -168,15 +244,70 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   model; one `say` helper per sentence paid most of the cold load repeatedly.
   An early synthesis-only test took 5.97 s cold versus 1.1–1.4 s warm for one
   sentence. `listen` now requests a warm speech worker in the background for
-  Live only. `LiveConversationController.play` starts the first available
-  sentence immediately and batches only text already waiting (same playback
-  turn, up to 700 characters). Desktop passes the settled sentence boundaries
-  to `say --stdin-phrases` (bounded JSON over stdin). `say` starts with the
-  first sentence of the batch and prepares the next one while it plays.
-  Joining a batch into one synthesis had fewer player starts but left longer
-  silences at batch boundaries. Keep the sentences separate without starting
-  extra helper processes. Ordinary read-aloud retains the original input
-  format. This reduces work but cannot guarantee gapless playback.
+  Live only. The original fixed-batch path only handed the next batch to the
+  helper once the current playback ended. Even settled text incurred another
+  helper start and synthesis after an audible sentence.
+  A Desktop main that advertises `liveSpeechStream` now runs `say
+  --stdin-stream`: the first settled phrase starts immediately and a bounded
+  `speechInput` call sends the next phrase while the current one plays.
+  One synthesis operation prepares one chunk ahead. The helper reports
+  `phrasePlayed` only after the last WAV for that phrase plays; it may have
+  several WAV chunks. The renderer and main each cap the stream at two
+  outstanding phrases, validate ordered progress, and keep extras in the
+  controller's bounded queue. Appends and EOF are scoped to the original
+  window and playback request. A drained helper can wait 750 ms for more
+  model text, then closes; that allowance does not hold back ready audio.
+  Stop immediately cancels the exact streamed player tree, not just its
+  input pipe, and main confirms it only after the helper closes. The helper
+  also checks Stop at the actual device or external-process start; a
+  prepared clip may not start after that in-process stop is accepted.
+  On Windows, an external player starts only inside a job that kills its
+  members when the helper dies, even when Desktop launches the speech
+  interpreter directly. If Windows refuses containment, Voice reports an
+  error without starting the player. A failed kill or an expired wait does
+  not release the speaker for replacement playback.
+  An older matching main keeps the fixed-batch path instead
+  of accepting a flag it cannot honor. Ordinary read-aloud and terminal
+  Live keep their existing input formats. Waiting for the model or for slow
+  synthesis can still be audible.
+  - **Natural read-aloud (2026-12-07).** Text was flattened with every line
+    joined by a space, so a heading or list ran into one long sentence with
+    flat intonation. `speechText` now keeps one entry per Markdown block
+    (wrapped paragraph lines are joined) and ends every finished block that
+    has no closing mark with a period; an unfinished trailing block is left
+    alone, so already spoken text never changes. `voice_helper.chunks` does
+    the same for ordinary read-aloud, drops list markers, and starts a whole
+    reply with its first sentence (then one more short chunk) instead of a
+    420-character paragraph: silent timing on this PC fell from 4.3 s to
+    0.5 s before the first words could play. Chunk ends (2026-12-09): the
+    first chunk is the whole first sentence when it fits 420 characters
+    (a sentence ending exactly at the limit counts). Every later chunk ends
+    at its last real sentence end within its budget ("Dr." and other
+    abbreviations are not ends), else at a clause mark (comma, semicolon,
+    colon, dash). A ramped chunk takes the clause mark rather than growing
+    to a whole sentence, because a long second chunk left a measured 2.08 s
+    silence while it was synthesized. Only a sentence longer than the limit
+    with no clause mark is cut between words. While Live is on,
+    `live_mode.ts` puts `LIVE_SPOKEN_STYLE` into the chat's session
+    instructions under `tui-voice-live-reply-style` and removes it on stop
+    (bounded; a failed removal is reported). No message carries it. Kokoro has no emotion control: expressiveness comes from
+    the reply's wording and punctuation.
+  - **Live mic mute and spoken tails (2026-12-07).** A `live-mic` composer
+    pill toggles `LiveConversationMode.setMicMuted`: mute uses the helper's
+    graceful stop and keeps the run (replies still play); unmute opens a new
+    capture whose turn numbers continue after the run's highest. Every clip
+    gets trailing silence in `voice_helper.with_spoken_tail` (0.35 s after a
+    sentence end, 0.12 s otherwise) because the model trims clips and native
+    playback stops at the nominal length; damaged WAVs are left unchanged.
+    The pill's `show` must read signals (2026-12-09): the host re-runs it only
+    when a signal it read changes, and the run it depends on is not reactive,
+    so it was decided once while Live was starting and stayed hidden. It now
+    reads `livePhase`, `liveTarget`, `liveOn` and `liveRunning` (set by
+    `createDesktopLive`'s `onRunning` when the start finished and on idle).
+    When it hides, the renderer logs `tui-voice mic pill hidden <reason>`
+    once per reason (`desktopLive.hiddenReason`). The legacy Solid renderer
+    and its bundle test were removed on 2026-12-21; Desktop 2.6 uses the
+    overlay in `gui/init.js`.
   - A warm-worker miss still allows ordinary CPU speech to synthesize cold.
     Automatic warming and restart attempts share a nonblocking lock and
     30-second failure record across helper processes, separate from the
@@ -185,6 +316,10 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
     CPU synthesis-only `say --no-play` does not start automatic recovery.
   - `warm --set-idle` persists the limit before applying it to running workers.
     A failed save returns a nonzero exit and leaves running workers unchanged.
+    Desktop 2.6 sends the same operation through the `tui-voice.desktop`
+    plugin RPC; its **Unload now** button sends `warm --stop` only when no
+    capture or playback owns the desktop channel. The earlier native source
+    build used `/api/voice-desktop`.
     New workers use the saved limit unless an explicit command-line or
     environment limit takes precedence at launch. A save that lands while a
     worker is starting is applied when that worker first answers, even if
@@ -247,8 +382,8 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   before detection (`PREROLL_SECONDS`, like `voiced_span`'s lead). Before this,
   Live's gate was 18 dB stricter than dictation's. At ordinary microphone levels,
   soft words never started a turn, and quieter stretches counted as silence,
-   ending the turn early ("Hello." | "is alive."). In a controlled synthetic
-   check with local Whisper, the fixed input produced 0/32
+  ending the turn early ("Hello." | "is alive."). Synthetic check
+  (`artifacts/temp/desktop-live/check-live-accuracy.log`, real Whisper): 0/32
   word errors at 0, −12 and −20 dB, where the old gate gave "Hello. | this thing
   alive." at −12 dB and nothing at −20 dB.
 - **Noise floor (2026-12-05, Reviewer finding).** A lower gate alone let steady
@@ -268,7 +403,7 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   cannot be told from speech by level alone and keeps a turn open. A sustained,
   unvarying sound held over 1 s (a long "ummm") counts as steady and can end
   the turn.
-   Synthetic check (3 turns expected): every turn ends
+  Synthetic check (`check-live-accuracy.log`; 3 turns expected): every turn ends
   on the pause, in silence and under −60 and −47 dBFS noise. 7 of 9 cases give
   exactly 3 turns and 0/32 errors. Under −47 dBFS noise, −12 dB speech gives 5
   turns and 1/32 errors; −20 dB speech, almost at the noise level, gives 4 turns
@@ -296,6 +431,20 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   "live speech model failed; level gate used". When numpy, onnxruntime or the
   model is missing, `voice.log` records "live speech model unavailable" with the
   reason, and Live uses the level rule.
+  **The recorder opens before the model loads (2026-12-09).** `_dictate`
+  loads the model on the `tui-voice-vad-load` thread and opens the recorder
+  at once. Until the model answers, every sample goes straight to the level
+  rule, so no word waits and speaking over a reply interrupts it at once. The
+  model takes over between turns once it is ready (`attach_vad`, logged once
+  as "live speech model ready"). It never takes over while a turn is starting
+  or open: its first frame has no score, which would reset the level rule's
+  count and could lose a short word. Audio is never held and replayed: a
+  replay on the recorder thread could trip the 10 s device watchdog and
+  delayed barge-in (Reviewer, 2026-12-09). Cause: on a cold start the model
+  load took about 9 s before the recorder opened, while the window already
+  said "Live ? hearing you", so the first words of the first turn were lost.
+  Measured in a private Desktop, Live start ? recorder fell from 13.4 s to
+  1.8 s, and start ? first spoken reply from 57 s to 12.5 s.
   Synthetic check (`check-live-accuracy.log`, real Silero and Whisper; speech
   at 0/−12/−20 dB × silence/−60/−47 dBFS noise):
   - turns: all 9 cases give exactly 3 turns, ended by silence (level only: 7/9);
@@ -316,16 +465,36 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   `cancelResponse`, which ends in `deps.interrupt()` and aborted a running
   agent's tool calls (a command was cancelled mid-run). Owner decision
   2026-12-05, "Stop voice, queue words".
-- **Desktop queue admission.** On normal finalization the controller mints a
-  native message ID and submits it with `delivery: "queue"` through
-  `session.prompt`. OpenCode owns the queued row while an older reply runs;
-  delivery adds one chat message. Partials never submit, and a steer (input
-  injected mid-reply) is never used. A busy or unreadable status at submit
-  suppresses `resume`, the request to wake queued work, even if the chat
-  becomes idle during preflight. Only confirmed idle can request a wake.
-  OpenCode normally drains the queue between turns; already accepted text may
-  remain queued after explicit Stop or at the exact idle boundary. Live makes
-  no automatic mutating retry to resolve an uncertain send or cancellation.
+- **Desktop steering.** On normal finalization the controller mints a message
+  ID and makes one `session.prompt` request with `delivery: "steer"`. OpenCode
+  admits it durably, then promotes it to chat at the next safe model step,
+  including during a continuing run. Its native queued rows are for `queue`
+  inputs only. Partials never submit. This does not call `session.interrupt`,
+  change the selected model, or cancel an executing tool. Busy or unreadable
+  status suppresses `resume`, the request to wake an idle runner, even if
+  the chat becomes idle during preflight. An already-running chat can consume
+  steers without a wake. Desktop's native Stop separately checks for
+  pending steers and can start a new execution for them. It does not use
+  the `resume` flag from the original prompt. A late busy-origin steer
+  after that check can stay pending.
+- **Speaking to a working chat (plugin context).** `steersWhileBusy` makes a
+  finished turn go out at once, with `resume: false`, instead of waiting for
+  the reply to end. If that reply *succeeds* without having read it (no
+  `session.inbox.delivered` for its ID), Live sends the exact same message
+  once more with `resume: true`. For a known ID the server returns the first
+  message, waiting or already read, and only wakes the chat (OpenCode 2.6.6,
+  `packages/core/src/session/session.ts` and `test/session-owned.test.ts`), so
+  nothing is duplicated. A reply that failed or was stopped does not wake it. A
+  Stop still on its way to Live can lose that race, as with OpenCode's own Stop. Live makes no other automatic
+  retry on an uncertain result.
+- **What the message box shows.** The window half registers one hidden
+  command, `tui-voice.toolbar-state`, whose title is the phase: `opening`,
+  `recording`, `writing`, `starting`, `listening`, `thinking`, `speaking`
+  or `stopping`, plus ` muted` during a call. It is absent at rest and is
+  withdrawn and added again on each change. The patched Desktop
+  (`apps/desktop/src/shell/view/composer/voice.rs`) only draws it. With an
+  older window half, `toolbar-finish` and `toolbar-end` still give the
+  recording and call looks.
 - **TUI hold.** While a reply is executing,
   `readyTurns` returns nothing, so spoken turns wait. "Executing" is the reply
   Live sent **or the chat's own state** (`deps.chatBusy`, from the adapter's
@@ -524,7 +693,7 @@ restored before the model is needed.
   stays in the multipart body (no temp WAV). The worker stops it on exit.
 - The TTS worker serves status while a chunk is synthesizing, so a second start
   cannot race a busy worker.
-- `voice_helper.py warm --start|--status|--stop` manages both. Starts are
+- `voice_helper.py warm --start|--status|--stop|--restart|--set-idle` manages both. Starts are
   serialized with a lock file.
 - ASR and default CPU TTS requests retain the cold service fallback. With
   `TUI_VOICE_TTS_PROVIDER=migraphx`, a missing/failed GPU worker or an older CPU
@@ -573,8 +742,9 @@ text ──▶ Kokoro (selected base voice) ──▶ float PCM 24 kHz
   index atomically. References are 22.05 kHz mono 16-bit; `voice_helper.py`
   trims them and rejects quiet, short, silent, or clipping samples.
 - The recording and conversion stay local. The Desktop dialog drives it through
-  Ipc; main owns the helper child, so closing the dialog or window stops the
-  microphone. No reference audio or transcript is uploaded.
+  the server channel; the server half owns the helper child, so closing the
+  dialog or window stops the microphone. No reference audio or transcript is
+  uploaded.
 
 
 ## Settings
@@ -724,7 +894,7 @@ recording path, chunk counts, and a bounded traceback for helper failures.
 ### Log bounds and retention
 
 Every rotated log uses the shape proven in
-`plugins/goal-auto-resume/src/rotation.ts`: rename the active file to `.1`, shift
+`plugins/opencode-goal-enhancements/src/rotation.ts`: rename the active file to `.1`, shift
 older backups down, delete only the oldest whole file, never truncate a line.
 The plugin copies that shape in `src/log_rotation.ts` (it must work without any
 other plugin), and the Python writers share `log_rotation.py`. A single line

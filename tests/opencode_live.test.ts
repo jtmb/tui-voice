@@ -1,6 +1,6 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-import {createOpenCodeLiveAdapter, liveEndpoint, liveMessageID} from "../opencode_live.ts"
+import {createOpenCodeLiveAdapter, LIVE_SPOKEN_STYLE, LIVE_SPOKEN_STYLE_KEY, liveEndpoint, liveMessageID} from "../opencode_live.ts"
 
 function fixture() {
   let route: any = {type: "session", sessionID: "chat-a"}
@@ -79,7 +79,41 @@ test("live turn uses the selected catalog model in the existing OpenCode chat", 
   ])
 })
 
-test("a spoken turn is never a steer: it is queued whatever the chat's state reads", async () => {
+test("the spoken reply style is a session instruction, never part of a message", async () => {
+  const f = fixture()
+  const entries: any[] = []
+  ;(f.context.client.session as any).instructions = {entry: {
+    put: async (input: any) => { entries.push(["put", input]) },
+    remove: async (input: any) => { entries.push(["remove", input]) },
+  }}
+  f.select({providerID: "local", modelID: "chat-model", variant: "fast"})
+  assert.equal(await f.adapter.spokenStyle("chat-a", true), true)
+  await f.adapter.prompt(await f.adapter.snapshot(), "What changed?")
+  assert.equal(await f.adapter.spokenStyle("chat-a", false), true)
+  assert.deepEqual(entries, [
+    ["put", {sessionID: "chat-a", key: LIVE_SPOKEN_STYLE_KEY, value: LIVE_SPOKEN_STYLE}],
+    ["remove", {sessionID: "chat-a", key: LIVE_SPOKEN_STYLE_KEY}],
+  ])
+  const [, input] = f.calls.find(([kind]: any) => kind === "prompt")
+  // Owner 2026-12-07: no file on every turn; the words are sent unchanged.
+  assert.deepEqual(Object.keys(input).sort(), ["delivery", "resume", "sessionID", "text"])
+  assert.equal(input.text, "What changed?")
+  assert.match(LIVE_SPOKEN_STYLE, /read aloud/)
+})
+
+test("a host without session instructions leaves Live working without the note", async () => {
+  const f = fixture()
+  assert.equal(await f.adapter.spokenStyle("chat-a", true), false)
+  // The experimental namespace is used when the stable alias is missing.
+  const seen: any[] = []
+  ;(f.context.client as any).experimental = {session: {instructions: {entry: {
+    put: async (input: any) => { seen.push(input.key) }, remove: async () => {},
+  }}}}
+  assert.equal(await f.adapter.spokenStyle("chat-a", true), true)
+  assert.deepEqual(seen, [LIVE_SPOKEN_STYLE_KEY])
+})
+
+test("the terminal/default adapter still queues regardless of the chat state", async () => {
   for (const [label, prepare] of [
     ["idle", (_f: any) => {}],
     ["running", (f: any) => f.running(true)],

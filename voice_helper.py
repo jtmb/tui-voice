@@ -8,7 +8,7 @@ existing local Whisper stack. No cloud service or TV.
 
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl_compat as fcntl
 import io
 import json
@@ -39,10 +39,11 @@ import voice_config
 from tts_worker import (
     CPU_PROVIDER,
     requested_provider,
+    selected_model,
     startup_timeout,
     validate_backend,
 )
-from live_dictation import FRAME_BYTES, LiveTranscriber
+from live_dictation import FRAME_BYTES, LiveTranscriber, _rms
 from live_conversation import LiveConversation
 import live_vad
 
@@ -65,20 +66,54 @@ def _bounded_env_int(name, default, maximum):
     return max(1, min(value, maximum))
 
 
-def _default_asr_threads():
-    """Default ctranslate2 threads to the machine's physical core count.
+def _physical_cores():
+    """Best-effort physical core count on Linux, Debian and Windows 11.
 
-    os.cpu_count() reports logical CPUs, which is typically twice the physical
-    core count on SMT machines. Using the logical count oversubscribes small
-    CPUs: on a 2-core/4-thread i5-6200U the same 11s transcript took ~4.4s with
-    8 threads and ~2.4s with 2. An explicit TUI_VOICE_ASR_THREADS still wins;
-    this only changes the fallback. Capped at 8, the ASR worker's CLI maximum.
+    Linux exposes the sibling sets under /sys, so it is exact and does not
+    assume SMT. Windows has no stdlib equivalent; use the logical count and the
+    common SMT ratio. Never return more than the affinity or logical count.
     """
     try:
-        available = len(os.sched_getaffinity(0))
+        logical = len(os.sched_getaffinity(0))
     except AttributeError:
-        available = os.cpu_count() or 4
-    return max(1, min(8, available // 2 or 1))
+        logical = os.cpu_count() or 1
+    if sys.platform.startswith("linux"):
+        try:
+            paths = list(
+                Path("/sys/devices/system/cpu").glob(
+                    "cpu[0-9]*/topology/thread_siblings_list"
+                )
+            )
+            # Only trust /sys when the affinity mask covers every CPU. A cgroup
+            # or taskset restriction needs the conservative logical/2 fallback.
+            if len(paths) == logical:
+                siblings = {path.read_text().strip() for path in paths}
+                siblings.discard("")
+                if siblings:
+                    return max(1, min(logical, len(siblings)))
+        except OSError:
+            pass
+    return max(1, logical // 2)
+
+
+def _default_worker_threads(cap):
+    """Discover the worker's thread count; never a fixed per-machine value.
+
+    Logical CPUs oversubscribe a small SMT machine: on a 2-core/4-thread
+    i5-6200U the same 11s transcript took ~4.4s with 8 threads and ~2.4s with
+    2, and a one-word TTS phrase took ~6.3s at 8 threads and ~1.9s at 2. An
+    explicit TUI_VOICE_ASR_THREADS / TUI_VOICE_TTS_THREADS still wins; `cap` is
+    the worker's own CLI maximum.
+    """
+    return max(1, min(cap, _physical_cores()))
+
+
+def _default_asr_threads():
+    return _default_worker_threads(8)
+
+
+def _default_tts_threads():
+    return _default_worker_threads(8)
 
 
 def _env_seconds(name, default):
@@ -93,7 +128,7 @@ WARM_IDLE = _env_seconds("TUI_VOICE_WARM_IDLE", 1800)
 # asr-worker.py accepts 1..8 and tts_worker.py accepts 1..24. An out-of-range
 # override otherwise makes every start die with a bare argparse status 2.
 ASR_THREADS = _bounded_env_int("TUI_VOICE_ASR_THREADS", _default_asr_threads(), 8)
-TTS_THREADS = _bounded_env_int("TUI_VOICE_TTS_THREADS", 8, 24)
+TTS_THREADS = _bounded_env_int("TUI_VOICE_TTS_THREADS", _default_tts_threads(), 24)
 CMD = audio_backend.windows_cmd()
 WINDOWS_CWD = str(Path(CMD).parent) if Path(CMD).is_absolute() else "/"
 _current = None
@@ -101,6 +136,9 @@ _capture_path = None
 _capture_job = None
 _REAL_POPEN = subprocess.Popen
 _stop_requested = False
+# Only the handoff to an audio device/process, not synthesis or playback,
+# may hold this lock. A Windows stop callback runs on another thread.
+_live_play_start = threading.RLock()
 
 
 def _kill_on_close_job():
@@ -323,9 +361,16 @@ LOG_FILE = LOG_DIR / "voice.log"
 LOG_LIMIT = 1_000_000
 ASR_CHUNK_SECONDS = 28.0
 MAX_SPEECH_CHUNKS = 400
+# Fallbacks only. speech_limits() discovers the real opening size and chunk
+# limit from this machine's measured TTS rate (or its physical core count when
+# timing fails); a fixed size would be wrong on a faster or slower machine.
+FIRST_SPEECH_CHARS = 200
+RAMP_FACTOR = 2
+RAMP_SLACK = 20
 # Match the Desktop speech event contract in src/ipc.ts.
 MAX_PLAYBACK_CHUNK_SECONDS = 300
 MAX_LIVE_BATCH_CHARS = 700
+MAX_LIVE_SPEECH_PHRASE_CHARS = 6000  # Desktop Live phrase limit
 
 
 def log_event(level, message, **fields):
@@ -379,8 +424,9 @@ def request_stop(_signum=None, _frame=None):
     global _current, _stop_requested, _stop_at
     # Remember the request even while microphone enumeration runs: that child
     # has no stdin, so it cannot receive ffmpeg's 'q' yet.
-    _stop_requested = True
-    _stop_at = time.monotonic()
+    with _live_play_start:
+        _stop_requested = True
+        _stop_at = time.monotonic()
     log_event("info", "stop requested", child=bool(_current))
     if _current is not None and _current.poll() is None:
         try:
@@ -461,24 +507,30 @@ def windows_env():
     )
 
 
-def run(args, timeout=60):
+def run(args, timeout=60, *, start_gate=None):
     global _current
-    process = subprocess.Popen(
-        args,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=windows_env()
-        if (
-            str(args[0]).lower().endswith(".exe")
-            and audio_backend.PLATFORM == audio_backend.WSL2
-        )
-        else None,
-        **host_platform.hidden_subprocess_kwargs(),
+    env = (
+        windows_env()
+        if str(args[0]).lower().endswith(".exe")
+        and audio_backend.PLATFORM == audio_backend.WSL2
+        else None
     )
-    _current = process
+    with start_gate() if start_gate is not None else nullcontext(True) as allowed:
+        if not allowed:
+            return None
+        process = subprocess.Popen(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            # A player must not compete with the open Live phrase pipe.
+            **({"stdin": subprocess.DEVNULL} if start_gate is not None else {}),
+            **host_platform.hidden_subprocess_kwargs(),
+        )
+        _current = process
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1020,8 +1072,10 @@ def clone_remove(identifier):
         fail("No such cloned voice")
     try:
         clone_store.reference_path(entry).unlink()
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError:
+        fail("Could not delete the cloned voice recording")
     clone_store.save(clones)
     log_event("info", "cloned voice removed", id=identifier)
     output({"ok": True, "id": identifier})
@@ -1112,6 +1166,37 @@ def _stop_channel():
             channel.close()
 
 
+def _browser_blocks(source, block_size):
+    """Reframe validated helper input to the same cadence as device capture.
+
+    The bridge sends u16 big-endian byte lengths followed by s16le samples.
+    Only an explicit zero length drains a draft; EOF means the owner vanished.
+    """
+
+    def exact(size):
+        data = bytearray()
+        while len(data) < size:
+            part = source.read(size - len(data))
+            if not part:
+                raise EOFError("Voice input disconnected")
+            data.extend(part)
+        return data
+
+    pending = bytearray()
+    while True:
+        size = int.from_bytes(exact(2), "big")
+        if not size:
+            if pending:
+                yield bytes(pending)
+            return
+        if size > FRAME_BYTES // 10 or size % 2:
+            raise ValueError("Invalid Voice input frame")
+        pending.extend(exact(size))
+        while len(pending) >= block_size:
+            yield bytes(pending[:block_size])
+            del pending[:block_size]
+
+
 def _dictate(
     mic=None,
     threshold=-35,
@@ -1123,6 +1208,8 @@ def _dictate(
     silence=0.8,
     partials=False,
     fast_preview=False,
+    browser_input=None,
+    levels=False,
 ):
     """Stream local hypotheses until explicitly switched off; no silence/time cutoff.
 
@@ -1165,17 +1252,31 @@ def _dictate(
 
     # Live decides "someone is speaking" with the local speech model when it
     # can run (owner decision 2026-12-05); otherwise the level-only gate.
-    vad = None
+    # The local speech model loads while the microphone is already open. Owner
+    # report 2026-12-09: loading it first took about 9 s on a cold start, while
+    # Live already showed "hearing you" and nothing was recorded, so the first
+    # words of the first turn were lost. Until the model answers, every sample
+    # goes straight to Live's level gate (its existing fallback), so no word is
+    # held back and speaking over a reply interrupts it at once; the model
+    # takes over on the first frame after it is ready (Reviewer 2026-12-09:
+    # holding audio delayed barge-in and its replay could trip the watchdog).
+    vad_ready = None
+    vad_box = {}
     if conversation:
-        vad, reason = live_vad.load()
-        if vad is None:
-            log_event(
-                "warning",
-                "live speech model unavailable; level gate only",
-                reason=reason,
-            )
-        else:
-            log_event("info", "live speech model ready")
+        vad_ready = threading.Event()
+
+        def load_vad():
+            try:
+                vad_box["vad"], vad_box["reason"] = live_vad.load()
+            except Exception as error:  # a broken model must not stop Live
+                vad_box["vad"] = None
+                vad_box["reason"] = f"{type(error).__name__}: {error}"
+            finally:
+                vad_ready.set()
+
+        threading.Thread(
+            target=load_vad, daemon=True, name="tui-voice-vad-load"
+        ).start()
     # Validate the conversation settings before any capture process is opened.
     live = (
         LiveConversation(
@@ -1184,7 +1285,7 @@ def _dictate(
             threshold=threshold,
             silence=silence,
             cancel_event=cancel_asr,
-            vad=vad,
+            vad=None,
             partials=partials,
             fast_preview=fast_preview,
         )
@@ -1211,6 +1312,53 @@ def _dictate(
         # process that loads the voice model first (about 6 s per phrase on the
         # owner's machine, 2026-12-06), so start it now, while the user is still talking.
         warm_speech_soon()
+    vad_waiting = vad_ready is not None
+
+    def attach_vad():
+        nonlocal vad_waiting
+        if not vad_waiting or not vad_ready.is_set():
+            return
+        model = vad_box.get("vad")
+        if model is None:
+            vad_waiting = False
+            log_event(
+                "warning",
+                "live speech model unavailable; level gate only",
+                reason=vad_box.get("reason"),
+            )
+            return
+        with live.condition:
+            # A first model score must not reset a turn already in progress.
+            if live.active or live.candidate_bytes:
+                return
+            live.vad = model
+        vad_waiting = False
+        log_event("info", "live speech model ready")
+
+    block_size = FRAME_BYTES // (50 if conversation else 10)
+    if browser_input is not None:
+        # Never fall through to device enumeration, even on empty input.
+        live.start()
+        received = False
+        try:
+            for block in _browser_blocks(browser_input, block_size):
+                if not received:
+                    emit({"event": "listening", "device": "browser"})
+                    received = True
+                attach_vad()
+                live.feed(block)
+                if live.error:
+                    raise live.error
+            emit({"event": "transcribing"})
+            text = live.finish()
+            result = {"ok": True, "device": "browser", "raw_audio_retained": False}
+            result.update({"turns": live.turns} if conversation else {"text": text})
+            return result
+        finally:
+            cancel_asr.set()
+            live.cancel()
+            _stop_requested = False
+
     # A known device needs no repeated device enumeration on every turn.
     device = mic or choose_mic()[0]
     if _stop_requested:
@@ -1255,6 +1403,7 @@ def _dictate(
 
     live.start()
     received = 0
+    metered = 0
     stopped = False
     started = time.monotonic()
     last_pcm = [started]
@@ -1288,7 +1437,7 @@ def _dictate(
             # assigned. Honor it before waiting for the very first sample.
             stop_capture()
         while True:
-            block = process.stdout.read(FRAME_BYTES // (50 if conversation else 10))
+            block = process.stdout.read(block_size)
             if not block:
                 break
             if len(block) % 2:
@@ -1297,6 +1446,10 @@ def _dictate(
                 emit({"event": "listening", "device": device})
             received += len(block)
             last_pcm[0] = time.monotonic()
+            if levels and received - metered >= FRAME_BYTES // 10:
+                metered = received
+                emit({"event": "level", "value": round(block_level(block), 4)})
+            attach_vad()
             live.feed(block)
             if live.error:
                 raise live.error
@@ -1364,10 +1517,16 @@ class StackNotReady(RuntimeError):
 REEXEC_ENV = "TUI_VOICE_REEXEC"
 
 
-def dictate(mic=None, threshold=-35, gain=0, emit=None):
+def block_level(block):
+    """Loudness of one block, 0..1. Drives the Desktop orb, never recognition."""
+    samples = struct.unpack(f"<{len(block) // 2}h", block)
+    return min(1.0, _rms(samples) / 32768)
+
+
+def dictate(mic=None, threshold=-35, gain=0, emit=None, levels=False):
     """Run one dictation turn with the platform stop channel around it."""
     with _stop_channel() as control:
-        return _dictate(mic, threshold, gain, emit, control)
+        return _dictate(mic, threshold, gain, emit, control, levels=levels)
 
 
 def listen(
@@ -1378,6 +1537,7 @@ def listen(
     emit=None,
     partials=False,
     fast_preview=False,
+    levels=False,
 ):
     """Keep listening until switched off, emitting interruption and turn events.
 
@@ -1395,6 +1555,7 @@ def listen(
             silence=silence,
             partials=partials,
             fast_preview=fast_preview,
+            levels=levels,
         )
 
 
@@ -2240,12 +2401,27 @@ def transcribe(path):
                 pass
 
 
-def play(path, seconds=None):
+@contextmanager
+def live_play_start():
+    with _live_play_start:
+        yield not _stop_requested
+
+
+def play(path, seconds=None, *, live=False):
     if audio_backend.native_playback():
         try:
+            if live:
+                return audio_backend.play_native(
+                    path, lambda: _stop_requested, start_gate=live_play_start
+                )
             return audio_backend.play_native(path, lambda: _stop_requested)
         except (audio_backend.AudioBackendError, RuntimeError) as error:
             fail("Windows playback failed: " + str(error))
+    if live and host_platform.is_windows() and contain_this_process() is not True:
+        # Desktop can start the stack Python directly, without the re-exec
+        # launcher's job. Put this helper in a kill-on-close job before an
+        # external player is created, so a tree snapshot cannot miss it.
+        fail(PLAYBACK_NOT_BOUND)
     windows_path = (
         to_windows(path) if audio_backend.PLATFORM == audio_backend.WSL2 else None
     )
@@ -2257,7 +2433,14 @@ def play(path, seconds=None):
     try:
         # A blocking player needs time for long, valid audio plus startup.
         limit = max(60, math.ceil(seconds) + 10) if seconds else 60
-        code, out, err = run(command, timeout=limit)
+        result = (
+            run(command, timeout=limit, start_gate=live_play_start)
+            if live
+            else run(command, timeout=limit)
+        )
+        if result is None:
+            return False
+        code, out, err = result
     except OSError as error:
         fail(label + " playback failed: " + str(error))
     if code != 0:
@@ -2269,6 +2452,54 @@ def play(path, seconds=None):
     return result
 
 
+# Silence added after each clip. The voice model trims every clip to the last
+# sound, and native Windows playback ends a clip at its nominal length while
+# the device starts it slightly late, which clipped the final word. The tail
+# keeps that cut in silence and gives a sentence end its natural pause.
+SENTENCE_TAIL_SECONDS = 0.35
+CLAUSE_TAIL_SECONDS = 0.12
+_SENTENCE_CLOSE = re.compile(r"[.!?\u2026][\"'\u201d\u2019)\]]*\s*$")
+
+
+def with_spoken_tail(data, text):
+    """The WAV with trailing silence: longer after a sentence end.
+
+    Anything that is not a readable PCM WAV is returned unchanged.
+    """
+    seconds = (
+        SENTENCE_TAIL_SECONDS
+        if _SENTENCE_CLOSE.search(str(text or ""))
+        else CLAUSE_TAIL_SECONDS
+    )
+    try:
+        with wave.open(io.BytesIO(data), "rb") as source:
+            params = source.getparams()
+            frames = source.readframes(params.nframes)
+        # A truncated or forged header stays as it was: rewriting it would make
+        # damaged audio look whole and announce a length it does not have.
+        if (
+            params.comptype != "NONE"
+            or not params.framerate
+            or not params.sampwidth
+            or len(frames) != params.nframes * params.sampwidth * params.nchannels
+        ):
+            return data
+        silence = b"\0" * (
+            int(params.framerate * seconds) * params.sampwidth * params.nchannels
+        )
+        if params.sampwidth == 1:
+            silence = b"\x80" * len(silence)  # 8-bit PCM is unsigned: 128 is silence
+        out = io.BytesIO()
+        with wave.open(out, "wb") as target:
+            target.setnchannels(params.nchannels)
+            target.setsampwidth(params.sampwidth)
+            target.setframerate(params.framerate)
+            target.writeframes(frames + silence)
+        return out.getvalue()
+    except (wave.Error, EOFError, ValueError):
+        return data
+
+
 def sanitize_text(text):
     """Drop unpaired surrogates from terminal or model text before TTS.
 
@@ -2278,34 +2509,238 @@ def sanitize_text(text):
     return str(text or "").encode("utf-8", "ignore").decode("utf-8")
 
 
-def chunks(text, limit=420):
-    text = sanitize_text(text)
+_SPOKEN_LINE_END = re.compile(r"[.!?:;,…][\"'”’)\]]*$")
+_LIST_MARKER = re.compile(r"^\s*(?:[-+*•]|(\d{1,3})[.)])\s+")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
+# A sentence end may be followed by closing quotes or brackets before the space.
+_SENTENCE_END = re.compile(r"[.!?][\"'”’)\]]*(?= )")
+# A period after these (or after a single letter, an initial) is not a sentence end.
+_ABBREVIATIONS = frozenset(
+    "dr mr mrs ms mx prof sr jr st mt vs etc eg ie e.g i.e approx fig cf".split()
+)
+
+
+def _first_sentence_end(text, bound):
+    """End of the earliest real sentence within `bound`, or None."""
+    return next(_sentence_ends(text, bound), None)
+
+
+def _last_sentence_end(text, bound):
+    """End of the latest real sentence within `bound`, or None."""
+    last = None
+    for last in _sentence_ends(text, bound):
+        pass
+    return last
+
+
+_CLAUSE_END = re.compile(r"[,;:\u2014](?= )")
+
+
+def _clause_cut(text, bound):
+    """End of the latest clause mark (comma, semicolon, colon, dash) within
+    `bound`, or None: a place where speech naturally pauses mid-sentence."""
+    last = None
+    # One past `bound`, like `_sentence_ends`: a mark ending exactly at the
+    # bound still sees its following space (Reviewer 2026-12-09).
+    for found in _CLAUSE_END.finditer(text, 12, bound + 1):
+        if found.end() > bound:
+            break
+        last = found.end()
+    return last
+
+
+def _sentence_or_whole(text, limit):
+    """End of the first sentence within `limit`, or the whole text if it fits."""
+    return _first_sentence_end(text, limit) or (
+        len(text) if len(text) <= limit else None
+    )
+
+
+def _filled_cut(text, bound):
+    """Latest sentence end or clause mark within `bound`, whichever is later.
+
+    On a slow machine a sentence-end cut can be much shorter than the chunk
+    budget (a 33-char sentence in an 87-char chunk). That short playback cannot
+    cover the next synthesis, so fill with the later clause mark instead. A
+    clause mark is a natural pause; it does not sound like a full stop.
+    """
+    sentence = _last_sentence_end(text, bound)
+    clause = _clause_cut(text, bound)
+    cut = max(sentence or 0, clause or 0)
+    return cut or None
+
+
+def _sentence_ends(text, bound):
+    # Search one character past `bound` so a sentence ending exactly at the
+    # bound still sees its following space (Reviewer 2026-12-09).
+    for found in _SENTENCE_END.finditer(text, 1, bound + 1):
+        if found.end() > bound:
+            break
+        if text[found.start()] == ".":
+            word = re.search(r"([\w.]+)$", text[: found.start()])
+            word = word.group(1).lower() if word else ""
+            # "No. 5" is an abbreviation; a standalone "No." is an answer.
+            numbered = word == "no" and re.match(r"\s*\d", text[found.end() :])
+            if (
+                word in _ABBREVIATIONS
+                or numbered
+                or (len(word) == 1 and word.isalpha())
+            ):
+                continue
+        yield found.end()
+
+
+def _spoken_lines(text):
+    """End each finished heading, list item and paragraph as speech would.
+
+    Whole replies only. Joining lines with spaces ran a heading or a list into
+    one flat sentence; a closing mark gives the voice its pause and a fresh
+    intonation. A paragraph wrapped over several lines is one block, so its
+    inner line breaks get no mark. The last line keeps its own ending.
+
+    Single-line text is never reshaped: it may be one settled Live phrase sent
+    through the ordinary path (terminal Live, older Desktop), whose leading
+    `-` can be a minus sign and whose end can be mid-sentence.
+    """
+    source = text.split("\n")
+    if len(source) < 2:
+        return text
+
+    items = []
+    for index, raw in enumerate(source):
+        # A list item opens here (CommonMark): an ordered item other than `1.`
+        # cannot interrupt a paragraph, so `version` + `2. It` stays prose. The
+        # line before counts as an item only if it was classified as one.
+        found = _LIST_MARKER.match(raw)
+        if not found:
+            items.append(False)
+        elif found.group(1) is None or int(found.group(1)) == 1 or index == 0:
+            items.append(True)
+        else:
+            before = source[index - 1]
+            items.append(
+                not before.strip() or items[index - 1] or bool(_HEADING.match(before))
+            )
+    lines = []
+    for index, line in enumerate(source):
+        following = source[index + 1] if index + 1 < len(source) else None
+        ends_block = following is not None and (
+            not following.strip()
+            or bool(_HEADING.match(following))
+            or items[index + 1]
+            or bool(_HEADING.match(line))
+        )
+        if items[index]:
+            line = _LIST_MARKER.sub("", line)
+        words = re.sub(r"[\s*_`#>]+$", "", line)
+        if ends_block and words.strip() and not _SPOKEN_LINE_END.search(words):
+            line = words + "."
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def chunks(text, limit=420, first=None, shape=False, opening_limit=None, fill=False):
+    """Speakable chunks of a reply.
+
+    `shape` (whole replies only) ends headings, list items and paragraphs as
+    sentences and drops list markers. A settled Live phrase is never reshaped:
+    its leading `-` may be a minus sign and its end may be mid-sentence.
+
+    `first` starts a whole reply small: the opening chunk ends at the first
+    sentence end, however short, so audio starts after the smallest synthesis.
+    Each later chunk may be at most RAMP_FACTOR times the previous one (plus a
+    little), so it is prepared while the previous one plays; measured on CPU,
+    synthesis runs about 5x faster than playback. After "Summary." a 100-
+    character second chunk left a 2-second silence; the ramp prevents that. The result is
+    deterministic, so a resume by chunk index still lands on the same words.
+    """
+    text = sanitize_text(text).replace("\r\n", "\n").replace("\r", "\n")
     clean = re.sub(r"```.*?```", " ", text, flags=re.S)
     clean = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", clean)
     clean = re.sub(r"https?://\S+", "", clean)
+    if shape:
+        clean = _spoken_lines(clean)
     clean = re.sub(r"[*_`#>]", " ", clean)
     clean = " ".join(clean.split())
+    if shape:
+        clean = re.sub(r" +([.,;:!?])", r"\1", clean)
     result = []
     while clean:
         if len(result) >= MAX_SPEECH_CHUNKS:
             raise ValueError("Reply is too long to read aloud")
-        if len(clean) <= limit:
+        opening = bool(first) and not result
+        bound = (
+            first
+            if opening
+            else min(limit, RAMP_FACTOR * len(result[-1]) + RAMP_SLACK)
+            if first
+            else limit
+        )
+        ramp = bool(first) and not opening and bound < limit
+        # A chunk never ends inside a sentence just to stay short: a cut there
+        # resets the voice's intonation and sounds like a full stop (owner
+        # report 2026-12-07: "copy of | Desktop" paused like a period). Short
+        # chunks end at a sentence or a clause mark; only text with no
+        # punctuation at all is cut between words.
+        # No chunk ends between two words of a sentence that has a sentence
+        # end or clause mark within reach. A ramped chunk may end at a clause
+        # mark (comma, semicolon, colon, dash) inside its budget instead of
+        # growing to a whole sentence: a long second chunk left a measured
+        # 2.08 s silence while it was synthesized, and a comma is a natural
+        # pause. Only a sentence longer than `limit` with no clause mark in
+        # it is cut between words.
+        if opening:
+            # `opening_limit` is the discovered first-chunk bound. Merge short
+            # adjacent sentences up to it so the first playback covers the next
+            # synthesis; stopping at the first sentence is what left a break at
+            # the first period. Without a measured bound keep the historical
+            # whole-first-sentence behaviour.
+            if opening_limit is not None and len(clean) <= opening_limit:
+                # The whole reply fits the discovered opening bound: keep its
+                # final period so the sentence tail is used, instead of cutting
+                # at the last space and falling back to a clause tail.
+                result.append(clean)
+                break
+            if opening_limit is None:
+                cut = (
+                    _sentence_or_whole(clean, limit)
+                    or _clause_cut(clean, limit)
+                    or clean.rfind(" ", 0, bound)
+                )
+            elif fill:
+                cut = _filled_cut(clean, opening_limit) or clean.rfind(
+                    " ", 0, opening_limit
+                )
+            else:
+                cut = (
+                    _last_sentence_end(clean, opening_limit)
+                    or _clause_cut(clean, opening_limit)
+                    or clean.rfind(" ", 0, opening_limit)
+                )
+        elif len(clean) <= bound:
             result.append(clean)
             break
-        cut = max(
-            clean.rfind(". ", 0, limit),
-            clean.rfind("? ", 0, limit),
-            clean.rfind("! ", 0, limit),
-        )
-        cut = cut + 1 if cut >= limit // 2 else clean.rfind(" ", 0, limit)
+        else:
+            # Latest real sentence end in the bound (abbreviations such as
+            # "Dr." are not ends), then a clause mark. A ramped chunk with
+            # neither may grow to the limit to finish its sentence.
+            cut = (
+                _filled_cut(clean, bound)
+                if fill
+                else _last_sentence_end(clean, bound) or _clause_cut(clean, bound)
+            )
+            if not cut and ramp:
+                cut = _sentence_or_whole(clean, limit) or _clause_cut(clean, limit)
+            if not cut:
+                cut = clean.rfind(" ", 0, limit if ramp else bound)
         if cut <= 0:
-            cut = limit
+            cut = bound
         result.append(clean[:cut].strip())
         clean = clean[cut:].strip()
     return [chunk for chunk in result if chunk]
 
 
-def speech_parts(text):
+def speech_parts(text, first=None, limit=420):
     if isinstance(text, list):
         if (
             not 2 <= len(text) <= MAX_LIVE_BATCH_CHARS
@@ -2315,20 +2750,184 @@ def speech_parts(text):
             fail("Local speech could not read the Live sentence batch.")
         # Desktop already settled each sentence boundary. Keeping it here
         # avoids waiting for an entire paragraph of audio before starting it.
-        return [part for phrase in text for part in chunks(phrase)]
+        return [part for phrase in text for part in chunks(phrase, limit=limit)]
     text = sanitize_text(text).strip()
     if not text:
         fail("Nothing to speak")
-    return chunks(text)
+    # A whole reply. When `first` comes from speech_limits(), it also bounds
+    # the opening sentence; without a measured plan keep the historical
+    # whole-first-sentence behaviour.
+    if first is None:
+        return chunks(text, limit=limit, first=FIRST_SPEECH_CHARS, shape=True)
+    return chunks(
+        text, limit=limit, first=first, shape=True, opening_limit=first, fill=True
+    )
 
 
-def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=None):
+def live_speech_parts(source, limit=420):
+    """Read a settled phrase at a time; `part` credits only its last WAV."""
+    budget = MAX_LIVE_SPEECH_PHRASE_CHARS * 8
+    part = 0
+    while not _stop_requested:
+        line = source.readline(budget + 1)
+        if not line:
+            return
+        if len(line) > budget or not line.endswith("\n"):
+            raise ValueError("Invalid Live speech phrase frame.")
+        try:
+            text = json.loads(line)
+        except (ValueError, RecursionError):
+            raise ValueError("Invalid Live speech phrase frame.") from None
+        if (
+            not isinstance(text, str)
+            or not 0 < len(text) <= MAX_LIVE_SPEECH_PHRASE_CHARS
+            or text != text.strip()
+        ):
+            raise ValueError("Invalid Live speech phrase.")
+        chunks_in_phrase = chunks(text, limit=limit)
+        if not chunks_in_phrase:
+            raise ValueError("Nothing to speak in the Live phrase.")
+        for index, chunk in enumerate(chunks_in_phrase):
+            yield chunk, part if index == len(chunks_in_phrase) - 1 else None
+        part += 1
+
+
+SPEECH_RATE_SAMPLE = "The quick brown fox jumps over the lazy dog."
+SPEECH_RATE_FILE = "tts-rate.json"
+
+
+def _rate_cache_path():
+    return LOG_DIR / SPEECH_RATE_FILE
+
+
+def _rate_key(voice_id):
+    """The measured rate is valid only for this model, provider, thread count
+    and voice. A different machine or a re-pinned model measures again."""
+    try:
+        model = Path(selected_model())
+        try:
+            stamp = model.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        model_text = str(model)
+    except Exception:
+        model_text, stamp = "", 0
+    return {
+        "model": model_text,
+        "mtime": stamp,
+        "provider": requested_provider(),
+        "threads": TTS_THREADS,
+        "voice": voice_id,
+    }
+
+
+def _cached_rate(key):
+    try:
+        data = json.loads(_rate_cache_path().read_text())
+        if data.get("key") == key:
+            rate = float(data.get("rate"))
+            if rate > 0:
+                return rate
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def speech_limits(voice_id="heart"):
+    """Discover a chunk plan from this machine's measured TTS rate.
+
+    The first chunk targets ~2 s of synthesis and later chunks ~6 s, so the
+    first word arrives promptly and the next chunk is prepared while the
+    current one plays. The warm worker measures the rate once at startup and
+    caches it per model/provider/threads/voice under the state directory. If no
+    measurement exists yet, keep the historical plan until the warm worker
+    writes the cache at its next startup.
+    """
+    key = _rate_key(voice_id)
+    rate = _cached_rate(key)
+    if not rate:
+        # No measurement yet (cold path, or the worker has not started): keep
+        # the historical plan. The warm worker writes the cache at startup, so
+        # a normal session measures once and then uses the discovery below.
+        return {"first": None, "limit": 420}
+    rate = max(2.0, min(200.0, float(rate)))
+    # The first chunk must be long enough that its playback covers the next
+    # synthesis. A short opener plays for a second or two, then waits 4-20 s
+    # for the next chunk: the owner hears that as an unnatural break at the
+    # first period. One normal chunk of playback covers the next synthesis.
+    limit = max(80, min(420, round(rate * 6.0)))
+    return {"first": limit, "limit": limit}
+
+
+def _browser_audio(data, index, part):
+    """Write only to the bridge's private pipe, never the host player."""
+    seconds = audio_backend._wav_seconds(data)
+    if seconds is None or not 0 < seconds <= MAX_PLAYBACK_CHUNK_SECONDS:
+        raise ValueError("Invalid browser speech duration")
+    # Bound each line independently of the length of the spoken phrase.
+    # The bridge must drain this pipe only while the owner has queue space.
+    size = 24 * 1024
+    for offset in range(0, len(data), size):
+        if _stop_requested:
+            return False
+        block = data[offset : offset + size]
+        print(
+            json.dumps(
+                {
+                    "event": "audio",
+                    "chunk": index,
+                    "part": part,
+                    "offset": offset,
+                    "last": offset + len(block) == len(data),
+                    "seconds": seconds,
+                    "wav": base64.b64encode(block).decode("ascii"),
+                }
+            ),
+            flush=True,
+        )
+    return True
+
+
+def say(
+    text,
+    voice_id="heart",
+    should_play=True,
+    start_chunk=0,
+    progress_file=None,
+    *,
+    live_stream=None,
+    browser_audio=False,
+):
     global _stop_requested, _stop_at
-    parts = speech_parts(text)
-    if not parts:
+    if browser_audio and (not should_play or progress_file):
+        fail("Browser audio requires playback and no local progress file.")
+    if (
+        browser_audio
+        and voice_id.startswith("clone:")
+        and voice_id[6:] not in clone_store.load()
+    ):
+        fail("No such cloned voice")
+    limits = speech_limits(voice_id)
+    if live_stream is None:
+        parts = (
+            speech_parts(text)
+            if limits["first"] is None
+            else speech_parts(text, first=limits["first"], limit=limits["limit"])
+        )
+    else:
+        parts = None
+    if parts == []:
         fail("Nothing to speak after removing markup")
+    if live_stream is not None and (not should_play or start_chunk or progress_file):
+        fail("Live playback does not support an offset, progress file or silent mode.")
     _stop_requested = False
     _stop_at = 0.0
+    live_limit = limits["limit"] if limits["first"] is not None else 420
+    remaining = (
+        live_speech_parts(live_stream, limit=live_limit)
+        if live_stream is not None
+        else None
+    )
     if requested_provider() != CPU_PROVIDER:
         if host_platform.is_windows():
             fail(
@@ -2349,14 +2948,14 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
     gpu_verified = requested_provider() != CPU_PROVIDER
     spoken = 0
     start_chunk = max(0, int(start_chunk or 0))
-    if start_chunk >= len(parts):
+    if parts is not None and start_chunk >= len(parts):
         fail("No speech remains after the last played chunk")
-    directory = scratch_dir()
+    directory = None if browser_audio else scratch_dir()
     # A helper killed before its finally block cannot delete its last chunk;
     # old files are never another live job's audio.
     try:
         cutoff = time.time() - 600
-        for stale in directory.glob("tui-voice-reply-*.wav"):
+        for stale in directory.glob("tui-voice-reply-*.wav") if directory else ():
             if stale.stat().st_mtime < cutoff:
                 stale.unlink()
     except OSError:
@@ -2372,25 +2971,36 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
         # cold path, the next one should not. No audio is wanted: nothing to warm.
         if should_play:
             warm_speech_soon()
+        # The cold engine refuses a second simultaneous speak() with "Voice is
+        # busy" instead of waiting, and two prefetch threads can reach it at once.
+        # Hold the lock across the call so the next phrase waits its turn
+        # (owner report 2026-12-14: "Read aloud failed ... Voice is busy").
         with engine_lock:
             if engine is None:
                 engine = voice()
-        return engine.speak(chunk, voice_id), False
+            return engine.speak(chunk, voice_id), False
 
-    prefetch = None
+    def prepare(index):
+        if _stop_requested:
+            return None
+        entry = next(remaining, None) if remaining is not None else (parts[index], None)
+        if entry is None or _stop_requested:
+            return None
+        chunk, part = entry
+        result, was_warm = synthesize(chunk)
+        return result, was_warm, part, chunk
 
-    def start_prefetch(index, chunk):
+    def start_prefetch(index):
         slot = {
-            "index": index,
             "done": threading.Event(),
-            "result": None,
-            "warmed": False,
+            "prepared": None,
             "error": None,
+            "index": index,
         }
 
         def run():
             try:
-                slot["result"], slot["warmed"] = synthesize(chunk)
+                slot["prepared"] = prepare(index)
             except BaseException as error:
                 slot["error"] = error
             finally:
@@ -2402,7 +3012,7 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
     control = None
     stopped = False
     stop_ms = None
-    if should_play and host_platform.is_windows():
+    if should_play and not browser_audio and host_platform.is_windows():
         # Per-process name: a Live phrase and a read-aloud reply can be spoken
         # by two say helpers at once, and a fixed name let one overwrite or
         # unlink the other's stop descriptor.
@@ -2419,13 +3029,42 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
             control = None
             log_event("warning", "could not open the read-aloud stop channel")
 
+    # Two-deep for an ordinary reply: the worker synthesizes the next two
+    # chunks while the current one plays, so the buffer survives a slow chunk.
+    # A Live pipe is read one phrase ahead only (the next phrase may not exist).
+    pending = []
+    next_index = start_chunk
+    depth = 1 if parts is None or browser_audio else 2
+
+    def fill():
+        nonlocal next_index
+        while len(pending) < depth and (parts is None or next_index < len(parts)):
+            pending.append(start_prefetch(next_index))
+            next_index += 1
+            if parts is None:
+                break
+
+    fill()
+    index = start_chunk
     try:
-        for index, chunk in enumerate(parts):
-            if index < start_chunk:
-                continue
+        while pending:
             if _stop_requested:
                 stopped = True
                 break
+            slot = pending.pop(0)
+            slot["done"].wait()
+            if slot["error"] is not None:
+                raise slot["error"]
+            prepared = slot["prepared"]
+            if _stop_requested:
+                stopped = True
+                break
+            if prepared is None:
+                break
+            index = slot["index"]
+            # Top the pipeline up as soon as this chunk is ready to play; the
+            # worker can synthesize the next chunk during playback.
+            fill()
             if progress_file:
                 try:
                     progress_path = Path(progress_file)
@@ -2435,15 +3074,7 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                     )
                 except OSError:
                     pass
-            if prefetch is not None and prefetch["index"] == index:
-                prefetch["done"].wait()
-                if prefetch["error"] is not None:
-                    raise prefetch["error"]
-                result = prefetch["result"]
-                was_warm = prefetch["warmed"]
-                prefetch = None
-            else:
-                result, was_warm = synthesize(chunk)
+            result, was_warm, part, spoken_text = prepared
             if was_warm:
                 warmed += 1
             if result.get("engine"):
@@ -2464,16 +3095,18 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                     )
                     if key in result
                 }
-            # Synthesize the next chunk while this one plays. The worker still
-            # serializes inference; playback is a separate process.
-            if index + 1 < len(parts):
-                prefetch = start_prefetch(index + 1, parts[index + 1])
             if _stop_requested:
                 # A stop that arrived while this chunk was synthesizing must not
                 # start new audio.
                 stopped = True
                 break
-            data = base64.b64decode(result["wav"])
+            data = with_spoken_tail(base64.b64decode(result["wav"]), spoken_text)
+            if browser_audio:
+                if not _browser_audio(data, index, part):
+                    stopped = True
+                    break
+                spoken += 1
+                continue
             spoken += 1
             path = directory / (
                 "tui-voice-reply-" + str(os.getpid()) + "-" + str(index) + ".wav"
@@ -2492,7 +3125,12 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                 if seconds is not None:
                     event["seconds"] = seconds
                 print(json.dumps(event), flush=True)
-                if play(path, seconds) is False:
+                played = (
+                    play(path, seconds, live=True)
+                    if remaining is not None
+                    else play(path, seconds)
+                )
+                if played is False:
                     stopped = True
                     if _stop_at:
                         stop_ms = round((time.monotonic() - _stop_at) * 1000, 1)
@@ -2502,6 +3140,10 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
                     break
                 # Rearm the base bound for the next synthesis or terminal event.
                 print(json.dumps({"event": "played", "chunk": index}), flush=True)
+                if part is not None:
+                    print(
+                        json.dumps({"event": "phrasePlayed", "part": part}), flush=True
+                    )
             finally:
                 # Also covers playback/SystemExit failures: no private audio is
                 # left behind in the Windows temp directory.
@@ -2518,11 +3160,11 @@ def say(text, voice_id="heart", should_play=True, start_chunk=0, progress_file=N
         "ok": True,
         "voice": voice_id,
         "chunks": spoken,
-        "played": bool(should_play),
+        "played": bool(should_play and not browser_audio),
         "stopped": stopped,
         "stop_ms": stop_ms,
         "start": start_chunk,
-        "total": len(parts),
+        "total": len(parts) if parts is not None else spoken,
         "warm_chunks": warmed,
         "engines": sorted(engines),
         "providers": sorted(providers),
@@ -2546,13 +3188,21 @@ def build_parser():
     capture.add_argument("--gain", type=float, default=0)
 
     live = sub.add_parser("dictate", help="stream local dictation as JSON lines")
+    live.add_argument("--browser-pcm", action="store_true")
     live.add_argument("--mic")
     live.add_argument("--threshold", type=float, default=-35)
     live.add_argument("--gain", type=float, default=0)
 
+    live.add_argument(
+        "--levels",
+        action="store_true",
+        help="also report microphone loudness as `level` events (Desktop)",
+    )
+
     conversation = sub.add_parser(
         "listen", help="continuous local voice conversation as JSON lines"
     )
+    conversation.add_argument("--browser-pcm", action="store_true")
     conversation.add_argument("--mic")
     conversation.add_argument("--threshold", type=float, default=-35)
     conversation.add_argument("--gain", type=float, default=0)
@@ -2561,6 +3211,11 @@ def build_parser():
         type=float,
         default=0.8,
         help="end-of-turn silence in seconds (0.2..5; default 0.8)",
+    )
+    conversation.add_argument(
+        "--levels",
+        action="store_true",
+        help="also report microphone loudness as `level` events (Desktop)",
     )
     conversation.add_argument(
         "--partials",
@@ -2592,8 +3247,14 @@ def build_parser():
         action="store_true",
         help="read Desktop Live's bounded JSON array of settled sentences from stdin",
     )
+    stdin_kind.add_argument(
+        "--stdin-stream",
+        action="store_true",
+        help="read successive bounded JSON phrases while Desktop Live plays",
+    )
     say_parser.add_argument("--voice", default="heart")
     say_parser.add_argument("--no-play", action="store_true")
+    say_parser.add_argument("--browser-audio", action="store_true")
     say_parser.add_argument("--start-chunk", type=int, default=0)
     say_parser.add_argument("--progress-file")
 
@@ -2696,8 +3357,21 @@ def main():
         )
     elif args.command == "transcribe":
         output(transcribe(args.wav))
+    elif args.command in ("dictate", "listen") and args.browser_pcm:
+        if args.mic is not None or args.gain:
+            fail("Browser audio cannot select a local microphone or device gain")
+        output(
+            _dictate(
+                threshold=args.threshold,
+                conversation=args.command == "listen",
+                silence=getattr(args, "silence", 0.8),
+                partials=getattr(args, "partials", False),
+                fast_preview=getattr(args, "fast_preview", False),
+                browser_input=sys.stdin.buffer,
+            )
+        )
     elif args.command == "dictate":
-        output(dictate(args.mic, args.threshold, args.gain))
+        output(dictate(args.mic, args.threshold, args.gain, levels=args.levels))
     elif args.command == "listen":
         output(
             listen(
@@ -2707,6 +3381,7 @@ def main():
                 args.silence,
                 partials=args.partials,
                 fast_preview=args.fast_preview,
+                levels=args.levels,
             )
         )
     elif args.command == "play":
@@ -2723,6 +3398,20 @@ def main():
         elif args.clone_command == "remove":
             clone_remove(args.id)
     elif args.command == "say":
+        # Keep the native call contract unchanged for existing adapters.
+        sink = {"browser_audio": True} if args.browser_audio else {}
+        if args.stdin_stream:
+            return output(
+                say(
+                    None,
+                    args.voice,
+                    not args.no_play,
+                    args.start_chunk,
+                    args.progress_file,
+                    live_stream=sys.stdin,
+                    **sink,
+                )
+            )
         if args.stdin_phrases:
             budget = MAX_LIVE_BATCH_CHARS * 8  # allow JSON escapes and delimiters
             raw = sys.stdin.read(budget + 1)
@@ -2745,6 +3434,7 @@ def main():
                 not args.no_play,
                 args.start_chunk,
                 args.progress_file,
+                **sink,
             )
         )
 

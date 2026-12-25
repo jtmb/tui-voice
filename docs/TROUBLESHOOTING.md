@@ -10,6 +10,22 @@
 - If a TUI was already running when the path changed, it may still hold the old
   generation. Reopening is the reliable fix.
 
+## Desktop: the microphone or Live button does nothing
+
+Fixed on 2026-12-22. Desktop 2.6 gives a plugin page no microphone, so every
+press failed without a word. The local helper records now, and a press that
+cannot start says why.
+
+- After an update, install the matching release and reload
+  ([native installation](NATIVE-INSTALL.md)).
+- "Voice is not ready": run `python voice_helper.py devices`. If it lists no
+  input, check the cable and, on Windows, **Settings → Privacy & security →
+  Microphone → Let desktop apps access your microphone**.
+- "Voice did not get ready in time": open **Settings → Voice**. If the page
+  reports local speech unavailable, repair it with `python setup_stack.py --install`.
+- The buttons themselves are missing: an OpenCode update puts the original app
+  files back. See [Buttons in the message box](NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+
 ## Desktop: Live says "listening" but nothing is sent, or asks to reopen OpenCode
 
 After the Voice plugin is updated while the Desktop app is running, the window
@@ -36,15 +52,53 @@ cancel that work, including running commands.
 
 - **Desktop:** While you're speaking, the Voice footer in the original chat
   shows a short read-only preview. After a normal pause finishes the turn,
-  look for the message in OpenCode's queue while the older reply runs.
-  Already queued text can stay there after Stop or if the reply ends just
-  as the turn enters the queue. Check the queue and chat before repeating it.
-  Turning Live Off withdraws only its own still-pending messages. The original
-  draft gets only words known to be unsent or confirmed withdrawn. If Live
-  could not confirm the result, check the chat.
+  Live uses **Steer**. The message enters chat when the current model step
+  safely ends; it does not appear in the normal queue or abort work in progress.
+  Voice does not start a new reply for a turn spoken while busy. Desktop's
+  **Stop** button can itself start a still-pending steer after stopping the
+  current work. Turning Live off withdraws only its own still-pending
+  messages. The original draft gets only words known to be unsent or confirmed
+  withdrawn. If Live cannot confirm the result, check the original chat
+  before repeating the words.
 - **TUI:** Live holds finished words until the current reply ends, including
   a reply you typed. The chat's Stop button lets the held turn go next;
   other interruptions return the held words to the draft.
+
+## Live's spoken reply pauses between sentences
+
+Desktop Live prepares the next available sentence while the current one
+plays, using the same local player request. This does not change how long
+Live waits for your speech to finish or how it sends your turn. A pause can
+still mean the model has not supplied the next sentence yet, or that the
+local voice takes longer to prepare it than the current sentence takes
+to play. The standalone read-aloud switch and **Read the last reply aloud**
+stay separate.
+
+## Live hears something I didn't mean for it
+
+While Live is on in Desktop, click **Mic on** beside the Live pill to mute
+the microphone; it turns red and reads **Mic muted**. Live keeps reading
+replies. Click it again to listen. A sentence you had already finished
+before muting is still sent.
+
+## The last word of a sentence is cut off
+
+Since 2026-12-07 every spoken clip ends with a short silence, longer after a
+period, so playback no longer stops on the final word.
+
+## Read-aloud sounds flat or robotic
+
+The local voice (Kokoro) has no emotion setting; it follows the wording and
+punctuation it is given. Since 2026-12-07, headings, list items and
+paragraphs are read as finished sentences, so the voice pauses between them,
+and a reply starts after its first sentence. While Live is on, the agent is
+also asked to reply in short, natural sentences, through an invisible note
+in that chat's instructions; it is removed when Live turns off, and nothing
+is attached to your messages. If Live warns that it could not remove the
+note, turn Live on and off again in that chat. A reply that
+is still a technical report (tables, code, file names) will still sound
+like one: ask for a spoken summary, or try another voice in **Settings →
+Voice**.
 
 ## Live misses words or sends half a sentence
 

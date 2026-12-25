@@ -1,119 +1,583 @@
 {
   "notes": {
-    "desktop-live-preview-uses-quiet-cuts": {
-      "applied": "2026-12-06T18:39:03+00:00",
-      "note_sha256": "588db1e05218b5fb4867e346d5f4753ca669094b44a0258567bedfbc71e8cf93",
+    "cold-speak-serialized": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "36877ebfdc9f95a267b340a15fd57d7d594dd58f9ad9b5a5a1945bdfe3d03dad",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-06T18:39:03+00:00",
-        "reference": "Synthetic isolated Desktop 2.4.3 with local recognition: five turns matched all 21 words with two previews each, no draft write and no interim send; tests/test_live_conversation.py covers the bounded quiet cuts."
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
       },
       "sources": {
-        "docs/ARCHITECTURE.md": "46f705eb9388af9fd8e4f2ff074ad8f009cdcd784a49afc436ad79e43fdb0dad",
-        "live_conversation.py": "033ce92fa263f8cd41fd9fb43c2607d8f13ee61bddef29c5d4b28fab94f09df7",
-        "tests/test_live_conversation.py": "5f55b1cf3fa58df0f9267a9f09dbdc6ccef343821b3273c35dda0fac8e434e13",
-        "voice_helper.py": "c97177083665ee5b8270537c39151ee8d7000bb1320ad1453e89fb1ca32b086d"
+        "stack/web_voice.py": "c1d3a801f2693a2aef4c808808aa63968269dd79d9124f34b7c63ee547ab2a4e",
+        "tests/test_helper_bugs.py": "0a380ce360c8f3a3af043277c04890672fd5d6e38a14aae40aa510eceb4a88cf",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
       },
-      "updated": "2026-12-06",
-      "verified": "2026-12-06"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "config-bom-fallback": {
+      "applied": "2026-12-05T03:54:31+00:00",
+      "archive": "docs/memory/archive/config-bom-fallback.md",
+      "lifecycle": "archived",
+      "note_sha256": "73fef538f318a9640278ca26282fdd44621ba2469913b445bf19d354121dbb24",
+      "origin": "tested-lesson",
+      "retiredAt": "2026-12-17T21:05:31+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-05T03:54:31+00:00",
+        "reference": "tests/test_voice_config.py test_a_byte_order_mark_keeps_the_configured_microphone with mutation; Reviewer approved card mx9rx163-6j-1boclz"
+      },
+      "sources": {
+        "INSTALL.md": "55fa85f02f07a3b9b2c7b2844289f208f58525834afbdefdfccfe40f7c3878e9",
+        "tests/test_voice_config.py": "0676aa9bd0b940a29112e390b7c9a162b534bb884e4461b5f4a9510f97f997d8",
+        "voice_config.py": "060c84b2b73bc0b419899c6165a83dd1a6da68eda9861940ba0060e8b0f57d51"
+      },
+      "updated": "2026-12-04",
+      "verified": "2026-12-04"
+    },
+    "desktop-26-plugin-rpc": {
+      "applied": "2026-12-23T09:07:35+00:00",
+      "note_sha256": "cd969be2f48034d2d13640ff97b4019802e205c327939825791cef790c1642e0",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T09:07:35+00:00",
+        "reference": "2026-12-20 card mxvqfw3d-k-d9p6d1 desktop-265-activation.log and desktop_plugin tests"
+      },
+      "sources": {
+        "gui/composer-controls.js": "5686d912a0792651492ad6ce9a7ddd01386a0fe0d910b344b9bc1b05aa99c50f",
+        "gui/init.js": "c54647feca42d70628a19775712567989e85d6faf684c1ba45c0d1b159e5f008",
+        "src/desktop_auth.ts": "d156dc12e8deff7e035ac75ccb25d825bfd0504044f2624b0a1fa7786a0a789b",
+        "src/desktop_rpc.ts": "6c06bfc8169edb330319ce5766bc782fee73b2bebc380eae276cf1111048dbf7",
+        "src/index.ts": "f17676ccbd90f125c6beac69931f5b3355d9ddad17106b9ea67021548d09f02a",
+        "src/native_live_ctx.ts": "bbef7d49f37da0955e4c46fa8400f95c55fd6a9ade4ef4fe1d1c0a26c3e3c75a",
+        "src/plugin_runtime.ts": "c8a66f9400613cb5f31957155db90c784477217607bc9b32b8765db17acad4da",
+        "tools/install_desktop_release.py": "2f15482d251ee8d02ca7a7922c8a18fa244032274de90be92c5c1957ff2a8c4d"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "desktop-live-conversation": {
+      "applied": "2026-12-22T00:56:27+00:00",
+      "note_sha256": "dce86fc4f47f7c5a0fb253c3635fce018b04ef617204fd88a52886be3b116020",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:56:27+00:00",
+        "reference": "Owner answers 2026-12-04 (question tool); amended 2026-12-05 (Stop voice, queue words); same-window continuity approved 2026-12-06."
+      },
+      "sources": {
+        "docs/memory/desktop-live-pinned-chat.md": "64a1d8276eec8c8dfa932fa749bffd97a5fba3c6713a8c5d69eb46faf27b4b10",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/native_live_ctx.ts": "5cc5fa8a5369128400996217d7cf0af71b81a5ed92a7d40943f8b39eb4754eca"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-17"
+    },
+    "desktop-live-pinned-chat": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "64a1d8276eec8c8dfa932fa749bffd97a5fba3c6713a8c5d69eb46faf27b4b10",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "live_mode.ts": "47c88ec60c876e1d1fe27f82fec6bfa03f5df5b48900d1245b7c4aa62a8a6b8f",
+        "opencode_live.ts": "f6218357f8ce1b30ad09879e024d7202d86245b32c076f79570dca2ff75e910e",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/native_live_ctx.ts": "5cc5fa8a5369128400996217d7cf0af71b81a5ed92a7d40943f8b39eb4754eca",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9",
+        "tests/desktop_plugin.test.mjs": "693c34d32866730e2c0d3d0335fab2c29f99c4921765bd9cb0a79ce4dd8757cb"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "desktop-live-preview-uses-quiet-cuts": {
+      "applied": "2026-12-24T15:00:34+00:00",
+      "note_sha256": "2f37381dad9e32cb00e9e2280b4e93c8d7040b046693f23bc6ba92fde7c5d749",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-24T15:00:34+00:00",
+        "reference": "docs/planning/evidence/vf-voice-live-words-20261224/measure.log and measure-final.log"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "37f584d8f41aa7e5d19be5627035225d944a0b30bab335832aae938069b010dc",
+        "live_conversation.py": "2ab24e45e5d71f284b1b9ed5244aa88112f31d7fe1e4234fb7b82f9b90d19709",
+        "tests/test_live_conversation.py": "88125186c53cb713b1200a84761f2ee82d80f03de18d363d45b7d7f8a0e748a4",
+        "voice_helper.py": "4cd2f0dddb073ddaf705f127ba81f0a85c868c216b4eda3fc070b8366369f27c"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
+    "desktop-live-speech-lookahead": {
+      "applied": "2026-12-22T04:30:48+00:00",
+      "note_sha256": "4fe96f21b9147fed0b2a0cd8439f744497ec2c91331d0503771ec9aac7fa5128",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:30:48+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Card mxcql15s-h-h7ir62; R3 fixtures fail with the R2 Windows direct player (unbound process starts) and failed-kill overlap (new helper starts without close), then pass on R3; candidate npm run check exit 0. See ws-desktop-voice-readback-gap-20261206.md for exact commands and both receipts."
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "docs/TESTING.md": "ebad0330f8dac7e9289c0c3641fc5a1e049118670e0894b7694ea4c005b88f34",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "tests/test_helper_bugs.py": "0a380ce360c8f3a3af043277c04890672fd5d6e38a14aae40aa510eceb4a88cf",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
     },
     "desktop-live-uses-native-queue": {
-      "applied": "2026-12-06T18:36:19+00:00",
-      "note_sha256": "3017dc5672f9009dc484ec0a74369aee35fd890cb29913c38e97f1f3f06c9e18",
+      "applied": "2026-12-15T02:23:30+00:00",
+      "archive": "docs/memory/archive/desktop-live-uses-native-queue.md",
+      "lifecycle": "archived",
+      "note_sha256": "8b7e2aa806948ca96d258e805aaee6548d285b2a2c8ca36f067228713ee909a7",
       "origin": "user-instruction",
+      "retiredAt": "2026-12-17T21:05:33+00:00",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-06T18:36:19+00:00",
-        "reference": "Owner product contract in rules.md, Live Conversation: Desktop queues finalized turns while a reply runs; no interruption."
+        "recorded": "2026-12-15T02:23:30+00:00",
+        "reference": "Memory audit 2026-12-14: stale source re-verified against current content; minimal correction after Memories review"
       },
       "sources": {
-        "live_controller.ts": "7f73b5d3d56df30c10b84ed476964699f4a1b867eb96a9c5a8258afdf362d5d9",
-        "opencode_live.ts": "f89ecc308a8fa265aa61bff54748c7099542e7e7a7a76be9a105a8c8a037820f",
-        "rules.md": "9755c81beb63ebc691edc3fe20244b50cf8364d0bf5e64ad87de3aa718a24a93",
-        "src/gui_renderer.tsx": "4eb82e2c797765e8843f3dfb8774459cb252327d7288b25d407261d92ffd1bd9",
-        "tests/live_desktop.test.ts": "102b2201c17ecafa3418bce7b9e5673f1f9ccddf23327dca794372d54a6f63dd"
+        "live_controller.ts": "6c204009aed2fdeb9f14428a46bba7da486a6582846eb0134f54f7c90491c99d",
+        "opencode_live.ts": "4cea12e8d9d6831cfe1c5b8cac5edb60309acf75e33a766788e7983057d40b27",
+        "rules.md": "59cf174c0517bd496ca58841fa88d91afc0da50518e4016ddfa5209dff843c30",
+        "src/gui_renderer.tsx": "f090376535cf6170f19c4a36292dd0418c5d7f43c83780ccf0c25647dd63197a",
+        "tests/live_desktop.test.ts": "f37d2809e48b49cc1f9e0ab89958d9097e62566908c956e179befd7b47372d26"
       },
-      "updated": "2026-12-06",
-      "verified": "2026-12-06"
+      "updated": "2026-12-14",
+      "verified": "2026-12-14"
     },
-    "desktop-read-last-reply-shortcut-default": {
-      "applied": "2026-11-27T18:06:01+00:00",
-      "note_sha256": "8e6167695e46297d13f4c50489d2af27c44c597c4a5b7e168042f58941d3f64c",
+    "desktop-live-uses-native-steer": {
+      "applied": "2026-12-23T09:07:39+00:00",
+      "note_sha256": "c3411c4d756a93169acdef55767f9a353d42480c88081cdc859ef2bd9aa302e2",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-11-27T18:06:01+00:00",
+        "recorded": "2026-12-23T09:07:39+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Owner 2026-12-06 interactive question on card mxcgmr02-0-hrncqt, headed Steer and the Stop button: after disclosure that native Stop may start a waiting Steer, the owner selected Install native Steer (Recommended). Original goal: live voice should auto steer not queue."
+      },
+      "sources": {
+        "opencode_live.ts": "e072d4fe454dbd3da24b10fe191c4a515a3cc791247d8cb31b3cbccfed642460",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "src/native_live_ctx.ts": "bbef7d49f37da0955e4c46fa8400f95c55fd6a9ade4ef4fe1d1c0a26c3e3c75a",
+        "tests/desktop_channel.test.mjs": "40ffc191c68e30eef85d6a2dabd248d5188624e2120ef6cbea809f1695e1bd8f",
+        "tests/desktop_plugin.test.mjs": "4b077cee91c13e03620535cce4111b0dcb5610df5953b07d647b4433d3fb1be6"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "desktop-main-stale-after-install": {
+      "applied": "2026-12-22T04:31:04+00:00",
+      "note_sha256": "da9798b71d8bd3fb349c193085d66766f0579f60709099af104c0578b626cb92",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T04:31:04+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tests/desktop_plugin.test.mjs": "693c34d32866730e2c0d3d0335fab2c29f99c4921765bd9cb0a79ce4dd8757cb"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "desktop-page-has-no-microphone": {
+      "applied": "2026-12-22T07:10:39+00:00",
+      "note_sha256": "3a305daed242db7d16a87872d541bcf76f5bb0f16b46520fc5865673c7d718bf",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T07:10:39+00:00",
+        "reference": "card mxycf2pp-92-gw94qs, owner report 2026-12-22"
+      },
+      "sources": {
+        "docs/DESKTOP-VOICE-CHANNEL.md": "1d13641c69788c7be5019d872d73c11600681aea7771784d081ccfaebe1cd921",
+        "gui/init.js": "5b2510a4a9e7d0e20016ff0f3cbd56b4d75012f10a5bec82ded0f59ed51cafa5",
+        "src/desktop_channel.ts": "e1564ce49912d4f63b3c274a5ce525c354da460a6bff336dd52bcbf8afd6f174",
+        "src/helper_pipe.ts": "fa612485a56aae6672fd668ebafea3f0cf59fa208a06dfadb6923609f8c43483",
+        "tests/button-press.mjs": "a31117ba430b326f861af4bcb07e07794ee9e8d33a64e8102c61031489dc5c98",
+        "tests/desktop_helper_capture.test.mjs": "bff17d8773b9c57c210a3fe23b3522f809baac3d673982d3cdce298a5fc1fb21",
+        "tools/helper_capture_smoke.mjs": "eb52245459563073c41c85db42652e4c9efd6bac0e7cf02400e57932df23c0c5",
+        "voice_helper.py": "4cd2f0dddb073ddaf705f127ba81f0a85c868c216b4eda3fc070b8366369f27c"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "desktop-read-last-reply-shortcut-default": {
+      "applied": "2026-12-22T00:56:27+00:00",
+      "note_sha256": "69e223183f58053ac37932ec53d7b01ad6650b31e230dad9a36c280b65acc019",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:56:27+00:00",
         "reference": "Relayed owner choice Approve source change, 2026-11-27; Swarm dispatch swarm-w6-voice-default-approved-20261127, host message msg_21dbba33d001OhKvIvHOztxENu"
       },
       "sources": {
-        "docs/memory/keybind-shared-contract.md": "01ed262931eeba7b7b27e57ac197a55fe7495594771a2f3827f773e939bc3c6d",
-        "src/keybinds.ts": "1271d573fc9330df0929e241328b8ac392356b3697adc5f5367d634fc69c94f3"
+        "docs/memory/keybind-shared-contract.md": "8e3291f8513d4fb08680691830cdd810d92f187a55c623dd95b6ecd5d1c266b9",
+        "src/keybinds.ts": "953032e57cedd2790530a2c0341027e0c1715a3713a7dcf56101f5517309d30f"
       },
-      "updated": "2026-11-27",
-      "verified": "2026-11-27"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
-    "keybind-shared-contract": {
-      "applied": "2026-11-22T23:48:36+00:00",
-      "note_sha256": "01ed262931eeba7b7b27e57ac197a55fe7495594771a2f3827f773e939bc3c6d",
+    "desktop-stop-can-resume-pending-steers": {
+      "applied": "2026-12-22T04:30:48+00:00",
+      "note_sha256": "e9c8ab29ad994c50cfe26d5b2e48ed7cbfd33e1752121d88e6a9c09da7066ac9",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:30:48+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Released OpenCode v2.4.3 at 4e517ca4987fd57daffef1b47dd16c31c165b114 (composer adapter and SessionExecution.interrupt); Reviewer CHANGES REQUESTED on card mxcgmr02-0-hrncqt; node --test --test-reporter=tap --test-name-pattern=Stop.contract tests/live_desktop.test.ts, 3/3 with exit 0, see artifacts/checks/desktop-live-auto-steer-stop-contract.log for exact command."
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "opencode_live.ts": "f6218357f8ce1b30ad09879e024d7202d86245b32c076f79570dca2ff75e910e"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "desktop-window-build-contract": {
+      "applied": "2026-12-22T04:30:48+00:00",
+      "note_sha256": "c9596541435cd3ca16f5592d96593a5188ad0a68be9596d5e817e632a511f251",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:30:48+00:00",
+        "reference": "Owner instruction 2026-12-17: re-pin after TESTING.md/HANDOFF.md changed; references an archived root note now at skills/non-disruptive-testing/SKILL.md"
+      },
+      "sources": {
+        "HANDOFF.md": "8753f9053f1c244c9e257be7ef8d9cb20ed95d6528938c563a3947cb4cf394cf",
+        "docs/TESTING.md": "ebad0330f8dac7e9289c0c3641fc5a1e049118670e0894b7694ea4c005b88f34",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "gui/plugin.toml": "ee74aed660205c3bbdba0da043f90e26c91570d657289afd58da99fb9f0adb20",
+        "tools/install_desktop_release.py": "2f15482d251ee8d02ca7a7922c8a18fa244032274de90be92c5c1957ff2a8c4d"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "dictation-writes-while-speaking": {
+      "applied": "2026-12-24T14:51:47+00:00",
+      "note_sha256": "f64235230cb08528c13028130f6e6e19d72cbc7180e91bb5f16488cf111abf79",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-11-22T23:48:36+00:00",
+        "recorded": "2026-12-24T14:51:47+00:00",
+        "reference": "Owner message 2026-12-24 on live words (card my1lieue-0-zen2sj)"
+      },
+      "sources": {
+        "gui/composer-controls.js": "4695cd4ebb0077262e353b8b07453165e3f5967de3ee7c4081f2d8c0efc5df31",
+        "src/browser_conversation.ts": "f70d5c208d39b5dae2dc5b17270ea947339b15473c97b7ab2a107c7bf33e8149",
+        "src/native_draft.ts": "bcb98d158e2fda5067b2c4f01bb8e46db1e1d23183c8bac8d5efc30ec0d2386f",
+        "tests/desktop_helper_capture.test.mjs": "fcad75f2946647d5c161a09ee00de4dacc6a1ec132d4d321291594507dc79ba7"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
+    "keybind-shared-contract": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "8e3291f8513d4fb08680691830cdd810d92f187a55c623dd95b6ecd5d1c266b9",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
         "reference": "Owner instruction 2026-11-22: user-configurable voice keybinds (W5)"
       },
       "sources": {
-        "AGENTS.md": "af8e67965e5a9a7fc2bda24a9eff1cbf0bbbe4f0e3907a16c1b14d3a40a48c53",
-        "rules.md": "55b3be645c580ce023c142fbd90f4932665610b5e53f1c8d3ecbd8046ae443b0",
-        "src/keybind_store.ts": "3fb370eb27a8fc011d5c0b661f33c528dbf5dbc89adc4b7045d70f9e3246cf63",
-        "src/keybind_ui.ts": "5d1f21f86de6137418859aab3334d98ae2253d6811ddda682f5f956f85fbb3f6",
-        "src/keybinds.ts": "aae679ccbcd2241f11be954f82341ad38d329da4f8da75038202fad4e70bffd4"
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "src/keybind_store.ts": "6c700d9345faa4a6716b6e6f7024f7e945b38e5e96c85fae3cf875fc5ba20d8c",
+        "src/keybind_ui.ts": "330b7291413709219966dd746b211e8301ab288e9c4dd187403e022f682f016b",
+        "src/keybinds.ts": "953032e57cedd2790530a2c0341027e0c1715a3713a7dcf56101f5517309d30f"
       },
-      "updated": "2026-11-22",
-      "verified": "2026-11-22"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
-    "live-conversation-pr7": {
-      "applied": "2026-12-06T18:36:19+00:00",
-      "note_sha256": "1c7f826e2f6275e1e5144ea0b7756dd7118ea8ff7cd7e845bee6fb01aade98f6",
+    "live-barge-in-queues-words": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "18e2422cbc4b84d2c941836f8e358d073cb9a925522b5c968de05c8551ba6784",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-06T18:36:19+00:00",
-        "reference": "Owner product contract in rules.md, Live Conversation: Desktop enabled, original chat and model, local speech and notice for a remote model."
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
       },
       "sources": {
-        "docs/SETTINGS.md": "795bba51525aca70eee0ff00a526deda3dc97f4db55a1bd4a482da86f3a2e163",
-        "rules.md": "9755c81beb63ebc691edc3fe20244b50cf8364d0bf5e64ad87de3aa718a24a93"
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "tests/live_controller.test.ts": "c4e23919da6a108d4e69c22581265f33f3672ace2ea6ca27a4542d7051a01d7c",
+        "tests/live_mode.test.ts": "0a8f8d70598acca23ac087575e79a3c6542adf32682974f9528eaaff16f66e06"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-17"
+    },
+    "live-conversation-pr7": {
+      "applied": "2026-12-06T14:42:58+00:00",
+      "archive": "docs/memory/archive/live-conversation-pr7.md",
+      "lifecycle": "archived",
+      "note_sha256": "8c79acaefddc53cae90bad972392626f3f2e8ffba966096d69fa0d165d6b2608",
+      "origin": "user-instruction",
+      "retiredAt": "2026-12-17T21:04:37+00:00",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-06T14:42:58+00:00",
+        "reference": "Owner instruction 2026-12-06: add Desktop-only same-window continuity while the original tab and connection remain available; TUI stop-on-chat-switch remains. Current policy source is rules.md. The PR7 note no longer hashes the other note updated in the same batch."
+      },
+      "sources": {
+        "docs/memory/desktop-live-pinned-chat.md": "a318588206f1b6ba4dc29f0adbe99bba5424d2725b537965bd5f2db3aaa32ec8",
+        "rules.md": "7736d40a5b910477566e25a089bf6a4a7aaec7c1f68fcf2f59dda0d7b56ed1ab"
       },
       "updated": "2026-12-06",
       "verified": "2026-12-06"
     },
-    "read-aloud-persistence": {
-      "applied": "2026-11-23T01:04:23+00:00",
-      "note_sha256": "992768da1a3cf56220e900eb74e6d6cdb34031f8bcdcba3adf15e0781adba054",
+    "live-never-interrupts-the-chat": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "cba9932065ceee195c12dcd53e00bfebceecd489881997e6b887b4d3a6c7d6c9",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "live_mode.ts": "47c88ec60c876e1d1fe27f82fec6bfa03f5df5b48900d1245b7c4aa62a8a6b8f",
+        "opencode_live.ts": "f6218357f8ce1b30ad09879e024d7202d86245b32c076f79570dca2ff75e910e",
+        "tests/live_controller.test.ts": "c4e23919da6a108d4e69c22581265f33f3672ace2ea6ca27a4542d7051a01d7c",
+        "tests/live_mode.test.ts": "0a8f8d70598acca23ac087575e79a3c6542adf32682974f9528eaaff16f66e06"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "live-recorder-before-speech-model": {
+      "applied": "2026-12-09T09:38:43+00:00",
+      "archive": "docs/memory/archive/live-recorder-before-speech-model.md",
+      "lifecycle": "archived",
+      "note_sha256": "d05e7c694ad58ea3fb9197a1bc8f2ed28ed8bb3571e5450af7931a04a42edcdd",
+      "origin": "unknown",
+      "retiredAt": "2026-12-17T21:05:32+00:00",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-09T09:38:43+00:00",
+        "reference": null
+      },
+      "sources": {
+        "live_conversation.py": "02e802e4d331e99919a71175c3d6966cefc56affc57e456a38080be07b76e39f",
+        "src/gui_renderer.tsx": "6fe49c01c92e9c355f7fe231782a8287c1ef013c7c7884a8e2c88aebecb8f4f2",
+        "src/live_desktop.ts": "335c2f2d485c906e3edf01270ce79ce32b5d48b27260a5c879ab9b9069df9bf3",
+        "tests/gui_harness.mjs": "d66434fb97ee5e2c0d067f25ddeeb26b443fb1f7059170316c709a54f3323217",
+        "tests/gui_harness.test.mjs": "2c9e4cf0629c7306b4056b7a46626d74321904c08991829a44908224fd5cf832",
+        "tests/test_live_conversation.py": "09356a4171b9da40fc83f8cc1438a0663b66f403ffe718c6f6e20b0e39ed52ab",
+        "tests/test_spoken_text.py": "eaf3282ba727596113029e7ea76b169da18a03dde4cc4e26b20ca83c6dffa1a4",
+        "voice_helper.py": "03c4438abcbe86e2ce616c669530388c15f1b5eb40f211c5bc48fa5fcc930a5e"
+      },
+      "updated": "2026-12-09",
+      "verified": "2026-12-09"
+    },
+    "live-reply-sound-is-its-own": {
+      "applied": "2026-12-24T19:09:29+00:00",
+      "note_sha256": "756238a88659850868d04bb9420054ce7afc7ee93f4f066dd24db825b454c98c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-24T19:09:29+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "6008f13a8137e4c11da7d467ee20f16892e8ab9e609ddc2dd11bc15389bf5847",
+        "gui/init.js": "082860923dcd946d54150a4030b08ea1f5390836181ef7c655b4006dc357fd92",
+        "rules.md": "b0eb7f88fc045124dd81524fb4eab2ddb746ff4cefecfa05cc36b86396cddbaa",
+        "tests/desktop_overlay.test.mjs": "3724c0fdf0aa0bb9fab88774d5dc578a22441551a66b7a0cd262d8446885e257"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
+    "live-speech-gate-calibration": {
+      "applied": "2026-12-06T02:11:20+00:00",
+      "archive": "docs/memory/archive/live-speech-gate-calibration.md",
+      "lifecycle": "archived",
+      "note_sha256": "29779bc06c27ec33976cafda72104ff8a2fb7926254fbcb1f17aa77d7f5dfef1",
+      "origin": "tested-lesson",
+      "retiredAt": "2026-12-17T21:05:33+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-06T02:11:20+00:00",
+        "reference": "Owner report 2026-12-05 (missing words); Reviewer rounds 1-7; owner chose the local speech model; check-live-accuracy.log; tests/test_live_conversation.py with mutations"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "cb04dcfcb21794dac92dba9c13909f4662a4b06ed8829d1b4a126cdbe06de7e0",
+        "live_conversation.py": "0498b6d88747b2c3b8f1d6dc7e9db61d4d74ce04b418b991a7185fc42d3f6395",
+        "live_dictation.py": "823ea064ff0ba71ab8d975073f920a33db6a30769c5d8653f34f5ed70f491096",
+        "live_vad.py": "9bed1b38d4942cf54551308153ceadbd3394076e2e7678707bad57bdcda68ea7",
+        "tests/test_live_conversation.py": "5d0bdc9d85f1a163e106d641d240aa47003ab71223e07a45c540b53d855bac68"
+      },
+      "updated": "2026-12-05",
+      "verified": "2026-12-05"
+    },
+    "live-speech-latency": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "c469ce1bdd6727440324e864b134f03f55891f6ed02f7e218e788cea2229245b",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): 2026-12-06: isolated desktop-live timing log, sentence-boundary/card review, paused startup and stale Live-main regression tests"
+      },
+      "sources": {
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/playback_boundary.ts": "c18494a4ba95684f4581301630e36a98e25dedf7ef91497cdd6bf49b5c06b465",
+        "tests/test_worker_state.py": "5782cd59a1808b13b8f75549248c1895aa4c0f4567ef3475f2be747df526638a",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a",
+        "worker_state.py": "4396bb23f5292c2509bb9c50b0d1d1cf88f5ef6ffa28e9c1a19d282f90b524c7"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-17"
+    },
+    "live-speech-model": {
+      "applied": "2026-12-22T04:31:04+00:00",
+      "note_sha256": "64bfcc394b9ce03904a2f5fd6ee52e426e9b786ea96b8e37d6e14da1b6b7e9d1",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-11-23T01:04:23+00:00",
+        "recorded": "2026-12-22T04:31:04+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "live_conversation.py": "02e802e4d331e99919a71175c3d6966cefc56affc57e456a38080be07b76e39f",
+        "live_vad.py": "9bed1b38d4942cf54551308153ceadbd3394076e2e7678707bad57bdcda68ea7",
+        "tests/test_live_conversation.py": "0bdbe4b18318511c674993650872b47abdbafbae42f5a355fe1ea08c3b9c6e04"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-21"
+    },
+    "live-words-on-screen": {
+      "applied": "2026-12-24T14:51:47+00:00",
+      "note_sha256": "e3ecc300328d8df728c4570db1233c529eae57371d88bb918f1ee0b55a06e6b2",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-24T14:51:47+00:00",
+        "reference": "Owner message 2026-12-24 on live words (card my1lieue-0-zen2sj)"
+      },
+      "sources": {
+        "gui/init.js": "8999192184ec178e971a08dca77855a79f3ebaf3a0eb68dad8e1c8e22c4663f4",
+        "live_caption.ts": "2520b2a79eb9830fee0ad331268b422d4f475579fe0a01dae5daff24cc2d861b",
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "live_conversation.py": "2ab24e45e5d71f284b1b9ed5244aa88112f31d7fe1e4234fb7b82f9b90d19709",
+        "src/desktop_channel.ts": "8d4b174fe7f814b14b2ea2c29cb7fe8b062b66e67494272d06a9372bc49a1959",
+        "tests/live_caption.test.ts": "c25ac3ec5d7f1b330873cc3b103274976231c7043d1a30236e5d933ad884ec52",
+        "tests/test_live_conversation.py": "88125186c53cb713b1200a84761f2ee82d80f03de18d363d45b7d7f8a0e748a4"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
+    "natural-read-aloud": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "9a89fea741dfdf8736b972dc45c682f595e65ca096a95ce47d500f4c1427d257",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Memory audit 2026-12-14: stale source re-verified against current content; minimal correction after Memories review"
+      },
+      "sources": {
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "live_mode.ts": "47c88ec60c876e1d1fe27f82fec6bfa03f5df5b48900d1245b7c4aa62a8a6b8f",
+        "opencode_live.ts": "f6218357f8ce1b30ad09879e024d7202d86245b32c076f79570dca2ff75e910e",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "tests/test_spoken_text.py": "eaf3282ba727596113029e7ea76b169da18a03dde4cc4e26b20ca83c6dffa1a4",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "portable-stack": {
+      "applied": "2026-12-22T04:31:20+00:00",
+      "note_sha256": "37d2e5dd077932e75eb64855f892896e9dbe55df9f5598dbdd4a251fc87ffcfa",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-22T04:31:20+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin; the note declares no origin, so the overwritten observed-result is recorded as unknown"
+      },
+      "sources": {
+        "INSTALL.md": "55fa85f02f07a3b9b2c7b2844289f208f58525834afbdefdfccfe40f7c3878e9",
+        "audio_backend.py": "7ddd2f902ad3603b1c7d702b554c78de366e743bd4982bfcf8a439678b228277",
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "platform_deps.py": "60a16ac3a0c2964dd1377c9d39416450b753dc2b075a8c5d659ce6f6e47ed7dc",
+        "setup_stack.py": "974d808efde2eba69c5644dd89d90e90c4790b91be9f607754035d6575dff03a",
+        "tests/test_stack_ownership.py": "5f7c97583fcd7175f3b2b27560f877cc06d188fb684dc5fd4ce5a82d9c87472f",
+        "voice_config.py": "060c84b2b73bc0b419899c6165a83dd1a6da68eda9861940ba0060e8b0f57d51"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-21"
+    },
+    "read-aloud-persistence": {
+      "applied": "2026-12-22T00:56:27+00:00",
+      "note_sha256": "6b55d6bb700c2fd7ab72830d2fdff70e001e166840040d0c62a8cfabc8812fae",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:56:27+00:00",
         "reference": "Owner report 2026-11-22: read-aloud kept re-enabling; W3/W3d"
       },
       "sources": {
-        "src/gui.tsx": "ed2f4938836c970a0e983b53ae02e35dfd6e85cb513745940c9308e9cd0d1549",
-        "src/read_aloud_file.ts": "28ea5f875fe642d2d73ca0da57869d4e626baeafb0d2b4f66567ad1890af65a2",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "src/read_aloud_file.ts": "2f4d63d57eb0e308b903a1b75792b3aced2de14bce5fba8f58bd60832e7cac72",
         "src/read_aloud_lifecycle.ts": "a2cd2e0a1809a3796bca8ef5ae54b80b7d99012a81d2c65afc9b490d20a17fee",
         "src/read_aloud_prefs.ts": "b1b7b4a35bf2f2a317392ee66668cab7c57942c04d26cacc8c6a9de912ad44ee",
         "tests/read_aloud_lifecycle.test.ts": "d61636ccc4ba18d436139117a8b4f43a79523965dc227047937551c1dea1c465",
-        "tests/read_aloud_prefs.test.ts": "75c6442bff6432a40381a421bee2eee1bb4dad9ecc003416e38fba950fa252f5",
-        "tests/read_aloud_sync.test.mjs": "530a096c5d17b8a6aba913f4da2d50bc614708fb8c27cafc91575f3fb2a4c482",
-        "tui.tsx": "a4e749e372d1645158c5b549f1301e4014cc1dd12a6b827b365f41ba0f0edcf0"
+        "tests/read_aloud_prefs.test.ts": "39f09449c7534500aaa8edfc508d3534f3684bc92f9e6c088b4b78a1e90ed967",
+        "tui.tsx": "ccc09668b628ee42e6b91fd461d92d6db8990584441fd008e517fc4baa5a0754"
       },
-      "updated": "2026-11-22",
-      "verified": "2026-11-22"
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "readme-media": {
+      "applied": "2026-12-15T07:26:10+00:00",
+      "archive": "docs/memory/archive/readme-media.md",
+      "lifecycle": "archived",
+      "note_sha256": "1a5680dceb651e8ad83b80111b165880888606ddaeb73bc13077a7005ebbcaf9",
+      "origin": "observed-result",
+      "retiredAt": "2026-12-17T21:05:34+00:00",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-15T07:26:10+00:00",
+        "reference": "README recaptured under D3 in ae805ba: hero assets/readme/hero.png + demo.gif in throwaway profile; legacy docs/media/gameplay.gif unreferenced in README (grep no matches); Voice README review 2026-12-15"
+      },
+      "sources": {
+        "README.md": "ce1bac4de0b6fd9a2c6cd401b61165b1178a1ba4a655e15f0a657dbfa83332c3",
+        "assets/readme/demo.gif": "5ebfbedddd9f1823a2eda77273358b18dfbfe5274e48788275f6bf9dc44adfc2",
+        "assets/readme/hero.png": "159e33cccf569993243c6e3f18d956d349dd6993d5112ef879480cf6000292f8"
+      },
+      "updated": "2026-12-15",
+      "verified": "2026-12-15"
     },
     "repository-guide": {
       "applied": "2026-11-30T22:36:48+00:00",
+      "archive": "docs/memory/archive/repository-guide.md",
+      "lifecycle": "archived",
       "note_sha256": "25a38a90841fb4c44ce8f2c2a88ffed6d74379ebf0e823681bf5365852f93072",
       "origin": "observed-result",
+      "retiredAt": "2026-12-17T21:05:35+00:00",
       "review": {
         "basis": "observed-result",
         "recorded": "2026-11-30T22:36:48+00:00",
@@ -129,23 +593,1054 @@
       "updated": "2026-11-30",
       "verified": "2026-11-30"
     },
-    "storage-output-routing": {
-      "applied": "2026-11-23T07:22:41+00:00",
-      "note_sha256": "d715463e2afb7fa26686e97e169fa13a2746d444b07881016f17b757b6658f1c",
+    "say-launcher-race": {
+      "applied": "2026-12-22T04:30:48+00:00",
+      "note_sha256": "c5484c35954d9f4a8118b4e6cf8c0ae36b862c757efd223fd4f04d2332e35011",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:30:48+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "1d44eb2e88a17e3b210ea3dfa8ed6e501f0a033d11427c06e7d26a8da6045fd3",
+        "tests/test_capture_job.py": "207b5a952c797cbff747016625a8979b3aff587c4d747b8759f1f4e4b57d4f59",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "spoken-tail-and-mic-mute": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "4e977d4dd553c49a40884e055b43df64b3839a6f82956c50000a92e4c1e1087e",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-11-23T07:22:41+00:00",
-        "reference": "2026-11-23 active goal request: fix the native Windows artifact guard so full Voice tests can run without WSL or TUI"
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Owner 2026-12-07: mute-mic button request (card mxdqaeny-e-0tm5ug) and clipped sentence endings (sub-task mxdqfu8s-0-nli951); tests/test_spoken_tail.py and the mute tests in tests/live_mode.test.ts pass."
       },
       "sources": {
-        "HANDOFF.md": "d15ba9c3fd1692dcfad52bdb836c6701c18815224b62183c93943c2972975fc7",
-        "docs/STORAGE.md": "04d98e6bd20b289dc02c6c6114eeee7caf768233e2cf3d6f4688a06a4361e218",
-        "tests/test_artifact_env.py": "fdc113979f994a113cab5f5d52c6f71f4f8562045e8407990cd218cd8ea39bb7",
-        "tools/artifact_env.py": "7fa69f7df244bf31c39582ae9fd511f556743eaee48bb240802806341d77490c"
+        "audio_backend.py": "7ddd2f902ad3603b1c7d702b554c78de366e743bd4982bfcf8a439678b228277",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "live_mode.ts": "47c88ec60c876e1d1fe27f82fec6bfa03f5df5b48900d1245b7c4aa62a8a6b8f",
+        "tests/live_mode.test.ts": "0a8f8d70598acca23ac087575e79a3c6542adf32682974f9528eaaff16f66e06",
+        "tests/test_spoken_tail.py": "7583248f25798c61f4ad409405002702a706a9f549e735f6d467423741edca7d",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
       },
-      "updated": "2026-11-23",
-      "verified": "2026-11-23"
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "storage-output-routing": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "ae1b0ea838a2b5fe8f9854ecd8c618510ddd07d463ee98bd34a301bbe508128b",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): 2026-11-23 active goal request: fix the native Windows artifact guard so full Voice tests can run without WSL or TUI"
+      },
+      "sources": {
+        "docs/STORAGE.md": "a1cb5ed1b85771483e3bfeed80f7618c321e3254d39d5c36a857aaff295bd430",
+        "tests/test_artifact_env.py": "babea68270b3aa77ef428deff7127a6cc86d38915f1b829a4bf610d34da44bf4",
+        "tools/artifact_env.py": "563a2d6751ed1f0e26ff6f3b03faeaf6729cd05402e523affea92d761ba31313"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "voice-background-turn-read": {
+      "applied": "2026-12-22T04:36:21+00:00",
+      "note_sha256": "2afa4f129bdfb18dba4b57a822bfbbff7d30c21951f14c4e2eabb30676e8301d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:36:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/nav-live.log": "d702ae3524d617e03ed438ca371bf929ff2595fd624ce8eab11fcc2530cb7ca0",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-button-states": {
+      "applied": "2026-12-23T09:55:31+00:00",
+      "note_sha256": "ff110d453a06d3fe8e90dd97f9966045afa0bf00945fe251725f1de204ef83a9",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T09:55:31+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "8abf3d68381f0f75dc0d14a36bfa531d62575d5f172363bdc16dc534f9b4e749",
+        "docs/DESKTOP-CONTROLS.md": "ecd55192a615246807a4c590c2b023b3ed819a9ad9e003e0aac87015192ab666",
+        "gui/init.js": "c54647feca42d70628a19775712567989e85d6faf684c1ba45c0d1b159e5f008",
+        "native/desktop-composer.patch": "e318796a1c47cac2b59bf6e755a1a4bc7f69685d81f92bc92e76ffb97721ec24",
+        "tests/button-press.mjs": "913a726064d6eb4a9406788680c7c973606899ab0582b6a1b83e4989d809b66b",
+        "tests/desktop_helper_capture.test.mjs": "80dbd17912079fd171e197274bbb04ead25c18623fd011ca08655cb34b0ec647"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "voice-buttons-need-patched-desktop": {
+      "applied": "2026-12-22T04:28:10+00:00",
+      "note_sha256": "8d06eddac894b1ad0440ff75ad6f3e791fe9d78af0d108c9e2bd46e855b92072",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:28:10+00:00",
+        "reference": "card mxy5d7st-v-fakd80"
+      },
+      "sources": {
+        "docs/CURRENT-WORK.md": "88893e4f1b030f7b0f8d5ac7f2e4ca03cbfecec66d553800f2c77611f2a7d18b",
+        "docs/NATIVE-INSTALL.md": "f19c98d1222894ee7a0e1579c68ec9be3482193c4cedc17e2b79878627163218",
+        "native/desktop-composer.patch": "48a78cc951906328dfd0e798eb1677f5adac93652cdcbf5e3e0b30d2468d9a47",
+        "tools/build_desktop.ps1": "54213b5d059e6989d6c2b392f2613bd4766f76e68497fe46f7a3b5a653593052",
+        "tools/check_desktop_policy.py": "d2d96ba326fe06dc63d6b5dd14cc16173b3ba4e10d64ff7a606603840bb3fcab",
+        "tools/install_desktop_build.ps1": "70c335585d893a6ac10e476a6572a43ee458c76c295e62783aa5af80c1dc98dd"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "voice-cloud-rate": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "b517a1a4c699d6de2398498ec76756435cc378fd3c8d4a5558798bed210346d3",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "Owner feedback relayed cloud-speed-relay-20261218: the cloud effect speed is a bit too quick. mxsu83pn-5k-h8gjt7"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/orb-reference.md": "039bb2806de074996753f8df7c8ac50ea78fd7c5b82aae37dbc0972e1469a334",
+        "gui/orb.mjs": "0ab1b1a30fdf5108125f5fdcd378af5a36d37ecac68d635b02860505881bd501",
+        "rust/web/src/cloud.rs": "95fdbd7997c5d08ff44518f5299628a5e892d452f46bcf98c3e8a0d7959edf67",
+        "tests/desktop_orb.test.mjs": "29107e21b67c542b9c1d348145e624989da5b56c996e7e95acc4ae4218c4481f",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-composer-pin": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "ad14e8e4cc61855f124bad136e2eaad8339a3bf6faec8e95e9ba14d792d8faa1",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-desktop-only": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "a0103d4ef28e8a0357120854296f9a026fe228105fae54c1ba381aae42075d85",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-18 owner scope change: Desktop only; mobile/tunnel cancelled"
+      },
+      "sources": {
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-desktop-reader": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "dbb8c07844273f89f84f421994e25b56ec81723df804be0611ca0fb3bb1338b7",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-desktop-scope-cancelled": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "ae9ed74bec9fb6b3eb400c39a61e3f4fec1db42d70f1d201d114aa2278ea7cd8",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "2026-12-18 owner scope change: mobile, pairing, tunnel and side panel cancelled"
+      },
+      "sources": {
+        "docs/VOICE-PWA.md": "1d80c2d3fe9f1b2c853274ca9ac5ff5ebf2c092ef1696b1dd22f7462ce5b38ae",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-draft-entry": {
+      "applied": "2026-12-22T04:36:21+00:00",
+      "note_sha256": "db35815b1ff681c25984fbc85f4ff903e285ec7940a5e423bbfb2b29df236f5c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:36:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/entry.log": "4adcf69eeada718234762cd1cecb1f324ae6582b2df67937d4e2c91a30f846c3",
+        "gui/document.mjs": "6c45aedc76768546f2e44c755f94f8969e16e5e90e64d65d0f958a3e8c44582f",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-early-shortcuts": {
+      "applied": "2026-12-22T04:36:21+00:00",
+      "note_sha256": "4174f65fa06ed174b261479892b91fdc2b5a65687156797f3c1488086695b3b2",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:36:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/early-after.log": "136cdafec1a504c847a8a82ff1d45560fcf875327a9e31434aaad40ed5797e94",
+        "docs/planning/evidence/rust-pwa/early-before.log": "31125bd997c0e667113cec71198aad7e96705e69ef999b4f989500eb20db93f1",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-embed-colours": {
+      "applied": "2026-12-22T04:37:03+00:00",
+      "note_sha256": "60b366679a8c40dd6b8db583f5acfa96d37a1119619fe45a79a2ddd605a32c2b",
+      "origin": "inferred-lesson",
+      "review": {
+        "basis": "inferred-lesson",
+        "recorded": "2026-12-22T04:37:03+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/EMBED-COLOURS.md": "24aea86bf3998cdc0db606e30f4a6fe3c51d47ef8b44fc24565e59677af2a4f6",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "gui/orb.css": "dbe34635f16dbaebd67d47b32cfc3aed600146239d6827b1bc1f3326bdd4bda2",
+        "rust/web/voice.css": "cddb91694ffeddb69ead1ee24001a3c2f3fca03798cfb48461249b0bc899eea6",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tests/embed-colours.test.mjs": "8402a55593e2687f6d490c351a806d7ac61a1d9f7b86f99d1d9db1d77794b441",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "voice-f05-native-adaptation": {
+      "applied": "2026-12-22T04:36:45+00:00",
+      "note_sha256": "34719d03097c7ec4a8de502d749e094b757e4a9a7ef510997ae5c6fcb80c7847",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T04:36:45+00:00",
+        "reference": "2026-12-19 owner answer F05 desktop adaptation"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/VOICE-PWA.md": "1d80c2d3fe9f1b2c853274ca9ac5ff5ebf2c092ef1696b1dd22f7462ce5b38ae"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-feedback-cues": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "56faf7994ef8245c5172d9c7c29a3e57c1e7b40c89e46b0f33cc246907c398eb",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ydhx-4-omx1lk startup mute failed before fix, startup-mute.log 24 passed"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "gui/document.mjs": "6c45aedc76768546f2e44c755f94f8969e16e5e90e64d65d0f958a3e8c44582f",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_feedback.test.mjs": "62a43a518d992948054a457e93962e731639f60770919c65a67403496acc77de",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-floating-cloud": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "7575d68b730ce1d1e42e151d687046c2e66f996200799e82f57b04c2497dafcb",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxst5igi-4u-t64q5s stale guards, virtual-actions.log and float-fixed.log"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/planning/evidence/rust-pwa/float-fixed.log": "f14e79acf1ff005163c65c540a9dcbeca5fdc5f1562db637326f05b92d485cc5",
+        "docs/planning/evidence/rust-pwa/float-stale.log": "58c76206becef22412e68747d95612c03c09717c303044167b4d29b80651a1a4",
+        "docs/planning/evidence/rust-pwa/windows-return.md": "db995ac6c1f41ad37b3520a3a0ac106c7352fd27c6f719b318273a107233a6cc",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c",
+        "tools/panel_smoke.cjs": "a177b3a69c0915c40741c551774477e54758fbede46a8bf5760fa5dfe48796ec"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-focus-window": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "c50a26aa03fd5b16fe09b8ed81e6190f680e5505ec56c9b8d91c5278b7b59dcc",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-18 owner three screenshots: smaller closer to bottom and pop out on losing focus mxst5igi-4u-t64q5s"
+      },
+      "sources": {
+        "docs/VOICE-PWA.md": "1d80c2d3fe9f1b2c853274ca9ac5ff5ebf2c092ef1696b1dd22f7462ce5b38ae"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-footer-panel": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "c44905c68194d79c68d3c65efeff519191f6993ad07f9ed94092fb78abe0c71c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "927de4cdbc074bbc92aca82cac3865599b5d1835722f45354b1edb3eb5abdde4"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-history-cursor": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "ddb0d9b6cf6539d54eefe337e5f4afc3e78e764310474160642dbe10aee2caf3",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/brpstfv1-history.log": "6d174ef54afcee1e68b66c9de66c9ff411ccf78c2a45cbf1eb819639983d90b4",
+        "docs/planning/evidence/rust-pwa/history-before.log": "32f8890c9688c9502b393182508fddbbffbea797db7a32e1def65e32b4f1327c",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-idle-unload": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "3553b8ad53c62331172785a70a56b0a00a1ffc9bda8f4816559ebae45f06bb70",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/voice_unload.ts": "e4a1276b8e2ff3396ce80ec301ea598f3bee09805610018d17d5ae22ae389bd4",
+        "src/voice_workers.ts": "ed970fcf55462f4e292735352327d69b8f0dcc367dc36699a63b53957d256e6c",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tui.tsx": "ccc09668b628ee42e6b91fd461d92d6db8990584441fd008e517fc4baa5a0754"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-installed-host": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "6e878ab73e256e4f04fe9089e01c7f8e4eeab3d0fbfc9d1f42f020ea741164f7",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-19 reviewed af61279c same release backend-short-path.log: 11 ownership, 286 upstream, 10 installed/focused, both typechecks and rollbacks"
+      },
+      "sources": {
+        "native/installed.test.ts": "2c9e2cce8599982a26bed9a2e7d9687142c3ea659539f662e5031b0944a21d23",
+        "native/runtime.ts": "be9bc168ca2562ca32334661c9334ee149dde6a0e127888c940c566ca078a64d",
+        "tools/install_native.py": "4ba2d18aec44534ad8f46675d9bffc5a6ad1dcb3809236fabf1910bf94734173"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-live-command": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "bb533e713977f85b6b67a11dd788495885cf0867075c91c56eb9f25caff96df6",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-live-draft-model": {
+      "applied": "2026-12-22T04:36:21+00:00",
+      "note_sha256": "8b6850bdfbf92f4b5316cc26a30a6a69d4f7d9150addc40c76f1e2aef98e8387",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:36:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/live-entry-home.log": "48932adae94107623ff7fc312bbe570b24703d3734fcd036af56c9316d1fcde4",
+        "docs/planning/evidence/rust-pwa/live-entry-new.log": "e6ae9397f2bc80521a92872fd43345bff9213934c746e97dce9d12a66a4deef8",
+        "gui/document.mjs": "6c45aedc76768546f2e44c755f94f8969e16e5e90e64d65d0f958a3e8c44582f",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-live-host-binding": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "47be725f389155ed7be2a3ad676e8478b7df106da83de3fad15b7711e9eac397",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-live-in-a-working-chat": {
+      "applied": "2026-12-23T09:07:28+00:00",
+      "note_sha256": "e1755ea912e0eb18a38621f2161f4174934bd9dfd6e6fbd5fb07565c5089d30d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T09:07:28+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "8abf3d68381f0f75dc0d14a36bfa531d62575d5f172363bdc16dc534f9b4e749",
+        "gui/init.js": "c54647feca42d70628a19775712567989e85d6faf684c1ba45c0d1b159e5f008",
+        "opencode_live.ts": "e072d4fe454dbd3da24b10fe191c4a515a3cc791247d8cb31b3cbccfed642460",
+        "src/desktop_channel.ts": "6bbd7e948c098d69dd0f943aabd316df77f9e551c9012151161aef0336ff8a49",
+        "src/native_draft.ts": "379fb60f20f8bfb1aec560c6d3bcd5905ce6a4d3937ef6a9833f1581cca37f76",
+        "src/native_live_ctx.ts": "bbef7d49f37da0955e4c46fa8400f95c55fd6a9ade4ef4fe1d1c0a26c3e3c75a",
+        "tests/desktop_helper_capture.test.mjs": "80dbd17912079fd171e197274bbb04ead25c18623fd011ca08655cb34b0ec647",
+        "tests/desktop_plugin.test.mjs": "4b077cee91c13e03620535cce4111b0dcb5610df5953b07d647b4433d3fb1be6"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "voice-live-mic-release": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "b0faecd5894844483419aea9a84e0a115c138416a145f3df28ba0feadb3f4d00",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-19 F02 mxs8ypci-e-ma4b47 live-mute-native.log q4agh8ia same run turn 2 and 58 focused tests"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/live-mute-native.log": "b2d01db00d21d5578c487592755431b0ecd9b69ea81ba310e2e44677388c2e79",
+        "rust/web/install/capture.mjs": "7b722cf2482baa16884d2f83f006e621a2e66d6da47d330f9895f5b3c5dd575b",
+        "rust/web/install/draft.mjs": "c16aeb1c48271bb47d7ba773ad9257e9c1ee0ca0a0ef2654fa92cf0f1f4b8b7f",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/native_draft.ts": "bfcd82cb06cd0c8ca2d5ca7824e2b1f59a959f6c6a2403032e1ad7c396a5ba46",
+        "src/voice_grants.ts": "8206b7c1e1f916421f0d0d1dec511074d16080a4f0b1dd4b77611107809721bb",
+        "tests/browser_conversation.test.mjs": "cb38e137b035e22a4f59b742f233404a8a22fa9223044db5f05fd444ff5d1f68",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-live-overlay": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "108cd20eebb6865c523d75f2e457dd7c5f9e15abe8c722366458d29553821814",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-18 owner: no buttons under chat, no side panel, animated ChatGPT-like orb only during Live; mxsrw08g-3p-76srl2 mxsrxswl-3s-g8gcur mxssdis1-43-ruolse"
+      },
+      "sources": {
+        "docs/VOICE-PWA.md": "1d80c2d3fe9f1b2c853274ca9ac5ff5ebf2c092ef1696b1dd22f7462ce5b38ae"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-live-stream-ownership": {
+      "applied": "2026-12-22T04:36:21+00:00",
+      "note_sha256": "e96db0283df929cbc27fc320af5653d483d392bfe794dad49637370c495615b0",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:36:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-location-reload": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "7a514a22fabb64f15481011a52d812b428d1c8c904c2cc93227e254295237bd6",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-19 mxs8ydhx-4-omx1lk two regressions failed before repair; reload-recovery.log 25 passed"
+      },
+      "sources": {
+        "native/installed.test.ts": "2c9e2cce8599982a26bed9a2e7d9687142c3ea659539f662e5031b0944a21d23",
+        "native/server.patch": "7cbb41356d79d4a1b84b13518ef4dc6aa05eec62e6bc4f41bab12a35b4c34f2d",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/native_draft.ts": "bfcd82cb06cd0c8ca2d5ca7824e2b1f59a959f6c6a2403032e1ad7c396a5ba46",
+        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664",
+        "src/voice_grants.ts": "8206b7c1e1f916421f0d0d1dec511074d16080a4f0b1dd4b77611107809721bb",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9",
+        "tests/voice_grants.test.ts": "2532114c17970e4eafdaa2fd3d276219ff0bc529801e0d5c35f1bfc2abc08b6d"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-lock-open": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "8ae09003cd9a3d6ffd15b0aa954d1cd482fb2f1a9c72c90706f2cf632dfa61eb",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "tests/read_aloud_prefs.test.ts: the injected EPERM regression failed before the retry and passed after it; the real cross-process lock test passed (2026-12-18)."
+      },
+      "sources": {
+        "src/read_aloud_file.ts": "2f4d63d57eb0e308b903a1b75792b3aced2de14bce5fba8f58bd60832e7cac72",
+        "tests/read_aloud_prefs.test.ts": "39f09449c7534500aaa8edfc508d3534f3684bc92f9e6c088b4b78a1e90ed967"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-manual-recovery": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "d4a1fcf66f881af0a7548c836c97c7d00e69d847552ea6e8c0faeb464d833d6b",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Native synthetic keyboard runs (injected Desktop frame, not OS-level focus): manual-dark.log, recorded without the focus return, 10 pass 1 fail with restored:true:false:true; manual-focus.log and manual-light.log, recorded with focus returned, restored:true:true:true and 11 pass 0 fail."
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/manual-dark.log": "54691b4aa62c7fd0104eac523a937509b6696cedf66062f29af904975d8ab142",
+        "docs/planning/evidence/rust-pwa/manual-focus.log": "5ccd42ee59cc3376780eb8813bf749d488dd3894a52ac868d3ac2de4a312b0e5",
+        "docs/planning/evidence/rust-pwa/manual-light.log": "1f4fe3047000e6f15c69d2b1325afa1f1ad3f17fbc20f9d26085a11cf4b23584",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-microphone-time": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "22d4aab5876dabb60546cc6b0e930df3bed9ecbf2d89c714eee645f8975fc461",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ypci-e-ma4b47 settings-focused.log 52/52, synthetic host and reader"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "gui/composer-controls.js": "5686d912a0792651492ad6ce9a7ddd01386a0fe0d910b344b9bc1b05aa99c50f",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/composer_controls.test.mjs": "3af834996aa93d70ec9cce840a99f325f6149c27764a865a0ef7046ae02e86e9",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "voice-native-command-state": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "4a9216f435af9bc1831b55613728426240c23ad5d36b988f51c4537bb5a189d6",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ydhx-4-omx1lk shortcut-review.md and stopped-command.log"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/shortcut-policy.log": "541bcdbb7261053bd9d283350387502cf5c1dca766c641ef66b19d2291224c6c",
+        "docs/planning/evidence/rust-pwa/shortcut-review.md": "e8760728a65b9c82214ff6ec10b58842c1ba0bb3d653f8b0cfac7a2af6a27fd0",
+        "docs/planning/evidence/rust-pwa/stopped-command.log": "5fef1259926571ebc5447e47941ce9728e61f7abab1cd871b8fab9f23bf1c65e",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/desktop-composer.patch": "48a78cc951906328dfd0e798eb1677f5adac93652cdcbf5e3e0b30d2468d9a47",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tools/check_desktop_policy.py": "d2d96ba326fe06dc63d6b5dd14cc16173b3ba4e10d64ff7a606603840bb3fcab",
+        "tools/desktop_snap.py": "acc7542c08dc6dc253b58e36d488db215f32f2d50c37964854cae4dc223debe2"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-native-composer-actions": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "84f6fa84fea660dc1087e43d6af946f311c3aa6eb00423044a05368166fa2c31",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxst5igi-4u-t64q5s edge-review.md and layout-edge.log"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/edge-review.md": "450cd7f68e0c775f09cd1291ea70fd204c3364aab7112bc5e8f1c3f6572047d2",
+        "docs/planning/evidence/rust-pwa/layout-edge.log": "d594dba8b6b6fe4fe17991bc2105416a77725674eba78f27ef64f47c9b386261",
+        "gui/composer-controls.js": "5686d912a0792651492ad6ce9a7ddd01386a0fe0d910b344b9bc1b05aa99c50f",
+        "native/desktop-composer.patch": "48a78cc951906328dfd0e798eb1677f5adac93652cdcbf5e3e0b30d2468d9a47",
+        "rules.md": "3cb42dd3165a4bd283014f9bd939b33fe01b41a69a678a2a8b1fec97a0dfe93f",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tools/check_desktop_policy.py": "d2d96ba326fe06dc63d6b5dd14cc16173b3ba4e10d64ff7a606603840bb3fcab",
+        "tools/desktop_snap.py": "acc7542c08dc6dc253b58e36d488db215f32f2d50c37964854cae4dc223debe2"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "voice-native-steering": {
+      "applied": "2026-12-22T00:45:56+00:00",
+      "note_sha256": "b01d3d2ee623fe8703749afb963fd99837639fb42717f65a749a0d5e2fd5c01e",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:45:56+00:00",
+        "reference": "2026-12-19 reviewed af61279c same release backend-short-path.log: 11 ownership, 286 upstream, 10 installed/focused, both typechecks and rollbacks"
+      },
+      "sources": {
+        "opencode_live.ts": "f6218357f8ce1b30ad09879e024d7202d86245b32c076f79570dca2ff75e910e",
+        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-panel-composer": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "b929111e00e176f50e23492a57a88e677a41cb91ee90d2244c9ee1df9032d628",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ydhx-4-omx1lk original composer tests and caret-review.md"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/PANEL-COMPOSER.md": "12aa6e905f2e053222afbc76147e84c5d216af9da75ba67cd382f7c6bb3598bf",
+        "docs/planning/evidence/rust-pwa/caret-review.md": "07a2e0f8a03f509c53a56cae70ce2077861c3d1023b98f9ba31749f4fb69aa06",
+        "docs/planning/evidence/rust-pwa/caret.log": "0cf1d58a99fce8198901f71bff85e3d6859ec31dee0f090d1dbd0ab60febc26a",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-panel-draft-boundary": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "4697c9212f46bfaf696d0312bb12020a27c6d35be26fc696bca6ff14f873e100",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-VOICE-CHANNEL.md": "118ab2c8f8d8cafe605553e64609c2a5e1f3745a7f8e6a6872607486e27faa3b"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-pending-cleanup": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "247ac5230b4e154ff0b827f016410b4cc3ce653e8ffbf5118d08db6a5e4cbc2d",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": null
+      },
+      "sources": {
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-playback-boundary": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "0ca64c5561f4d954e284f38b836dae1fed73228d360cb117a3b8402700e1840f",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "rust/bridge/src/playback.rs": "ddb1183767efc976d96fb8dc0715b304fa4673ec6e715c6366f6ab4b64acf14d",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/playback_boundary.ts": "c18494a4ba95684f4581301630e36a98e25dedf7ef91497cdd6bf49b5c06b465",
+        "tools/playback_regression.mjs": "e08a7eacee214d13725fbf130505976ac1a687414cbfd7f57460be4a7dbe96c2"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-preview-fixture": {
+      "applied": "2026-12-18T22:45:39+00:00",
+      "archive": "docs/memory/archive/voice-preview-fixture.md",
+      "lifecycle": "archived",
+      "note_sha256": "62ee5ab1a34a7954eee2c372051c0bb5c03afcb99251a080d2505487f733085f",
+      "origin": "tested-lesson",
+      "retiredAt": "2026-12-18T23:31:55+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-18T22:45:39+00:00",
+        "reference": "docs/planning/evidence/rust-pwa/slow-preview-light.log: response 36000 ms, release 41760 ms, 11 pass 0 fail"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/slow-preview-light.log": "7e333ccc004f158873ebd05c483998884cea8f78d4604aad4ea1be369063276d",
+        "native/voice-host.test.ts": "e851e1d313121ac621c9208f51045bc4e15e61ba1674f30a5cd1df963b5ede6f",
+        "tools/desktop_capture.ps1": "d1172b8472e382c42f4032d0d782f373ff28f42bf55cb31792ff1cbda07b1c36"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-reader-ownership": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "14cb623ba94274dccae846b5fcaa0e47055f4382ebcf618433867019bfb57750",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-recovery-guidance": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "ff4b78c8bb0a84ffc92c770c25a4a6ab727bb22b0e909bd0e961c34d195cfc03",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 F18 mxs8ypci-e-ma4b47 voice-issues.log 51 passed"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/voice-issues.log": "9a0ff937041e492504fff2073eedb2e07a40601a1c66ffb44a5ed83e30306cf8",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "rust/web/install/capture.mjs": "7b722cf2482baa16884d2f83f006e621a2e66d6da47d330f9895f5b3c5dd575b",
+        "rust/web/install/draft.mjs": "c16aeb1c48271bb47d7ba773ad9257e9c1ee0ca0a0ef2654fa92cf0f1f4b8b7f",
+        "tests/browser_conversation.test.mjs": "cb38e137b035e22a4f59b742f233404a8a22fa9223044db5f05fd444ff5d1f68",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-repeat-install": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "1809d69afd456a2dd23bcb6405f40443cfada9f736567620ff3e7c5ab3853343",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": "2026-12-19 reviewed af61279c same release backend-short-path.log: 11 ownership, 286 upstream, 10 installed/focused, both typechecks and rollbacks"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/repeat-final.log": "c57ca15b6a8420443c811ca45f75e404c7190778db947c3cec9920a45dfecc6c",
+        "tools/install_native.py": "4ba2d18aec44534ad8f46675d9bffc5a6ad1dcb3809236fabf1910bf94734173",
+        "tools/native_check.py": "07a40d500b21facc349a5515ca99262556bb58026762db9850beccc6b61525b9"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-reply-menu": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "3faca10dec6ead260891fbd5770ede2af370c31cd30d208e3c1405e1dff42133",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ypci-e-ma4b47 history-loading-before.log and history-loading.log"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/planning/evidence/rust-pwa/history-loading-before.log": "96e085ee29ee7c023fbda00a65d16ac568adb4ce37b185fa68fbea825b066e16",
+        "docs/planning/evidence/rust-pwa/history-loading.log": "c538f90d644ab2e0d6fb449ae105762f75bf1650452b1d2729e78c8e7b84f659",
+        "docs/planning/evidence/rust-pwa/reply-locality.log": "1f20f819aaa43aac60cd336aa0ec55cf843f3e15f87376eea01239caecdb80f5",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/desktop-reply.patch": "3e117c96e8b79f0f3d3178b9c897d5e998cef91a01e49819dd64fe73c37f7eec",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-rollback-ownership": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "f43171652ef106b65b217828fcd3645e32c51c96c70b9ccde877661c3311b899",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": "2026-12-19 reviewed af61279c same release backend-short-path.log: 11 ownership, 286 upstream, 10 installed/focused, both typechecks and rollbacks"
+      },
+      "sources": {
+        "tests/test_native_rollback.py": "88d29ccbb8672415dc53bb359af39051c0b522c2d2f6ed02dee18381a901e5d4",
+        "tools/install_native.py": "4ba2d18aec44534ad8f46675d9bffc5a6ad1dcb3809236fabf1910bf94734173",
+        "tools/native_check.py": "07a40d500b21facc349a5515ca99262556bb58026762db9850beccc6b61525b9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-rust-check": {
+      "applied": "2026-12-22T00:46:27+00:00",
+      "note_sha256": "5bb1b46b89d726b71d45128bc44a74b4d3c316137399f44ace6865d98ba4b38b",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:46:27+00:00",
+        "reference": null
+      },
+      "sources": {
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c",
+        "tools/check.mjs": "83ed0982c022e8189413459ebfbfedcadb430b2324282a3bb00383301970df22",
+        "tools/check_rust.py": "5231360993d23cd477c9a7eb3cd9e3e8f0812b23d27144b2cd014b708a6484aa"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-rust-pwa-owner-decisions": {
+      "applied": "2026-12-22T00:47:27+00:00",
+      "note_sha256": "9f5f2f7c77a8d3eb8f9ef5eb76acde43e310b1e36171f2e7db0d253cadb6e628",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:47:27+00:00",
+        "reference": "2026-12-18 owner scope correction and supersession note"
+      },
+      "sources": {
+        "docs/VOICE-PWA.md": "1d80c2d3fe9f1b2c853274ca9ac5ff5ebf2c092ef1696b1dd22f7462ce5b38ae"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-same-release": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "a2589f2f13a5cf6ed77185022b4b88bf595dfc6e8bbaa408193a328681f15c7d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ydhx-4-omx1lk preflight.log 3 tests and panel-rehearsal.log"
+      },
+      "sources": {
+        "docs/NATIVE-INSTALL.md": "f19c98d1222894ee7a0e1579c68ec9be3482193c4cedc17e2b79878627163218",
+        "docs/planning/evidence/rust-pwa/preflight.log": "3bbf692f491ee259babbbf990632f55d70da0c86dd328319a25d733e8739fe99",
+        "tests/test_native_rehearsal.py": "e26be550171c987e2a63167b1004e67c0da4f650238419c27cf6b065d63c26d6",
+        "tools/native_rehearsal.py": "94a5376c88e109f3262c9f6fd78f8d879a7ae1657fa82f33e14a1661be496e86",
+        "tools/panel_smoke.cjs": "a177b3a69c0915c40741c551774477e54758fbede46a8bf5760fa5dfe48796ec"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-settings-guide": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "5bd38f812101a671f87a60a2bc4a1525f88164c3c61eed49ae4115168a56b872",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 F15 mxs8ypci-e-ma4b47 preview-close.log 34 tests"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/planning/evidence/rust-pwa/preview-close.log": "fa0ec88e58e9bca033501eab28611821580e42e07bbaf0f27c1578af8ded9803",
+        "docs/planning/evidence/rust-pwa/settings-focused.log": "7595b2ce6a30fb45c23682e9ceb07ecc027087f44a93f16c19282990c435a019",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-settings-visual-standard-2-6": {
+      "applied": "2026-12-22T04:36:45+00:00",
+      "note_sha256": "e4680d7ce116b2b3fb893abae473fe0f43c4eccf6e381b1a31b9662b84ca3349",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T04:36:45+00:00",
+        "reference": "Owner request 2026-12-21 on Kanban subtask mxx6umjj-a-9s94mh; Voice reviewer round 2"
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9",
+        "tests/settings-appearance.mjs": "ed67ef7ae5d693755f4fc4d8848d62573fbbdc8fa8b355e01ab62e9cc8a052e3",
+        "tests/settings_page_look.test.mjs": "13ac39ea876eebd93120e8c4fe38f93de59bb9a951c348ded68236a86244521e"
+      },
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
+    },
+    "voice-silent-startup": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "b7719e7883ce96a069bf4a39de244c28d3ba44928063e27af48495b9df932fb6",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Native synthetic silent-first and delayed-bridge runs: silent-before.log 10 pass 1 fail; silent-dictate.log, silent-home.log and silent-new.log 11 pass 0 fail with one replacement each; the historical intermittent trigger remains unproven."
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/silent-before.log": "a25451a1194765e7b30a6b896a7e60e7c82f19fcf4e8c25b56515dcb620e532e",
+        "docs/planning/evidence/rust-pwa/silent-dictate.log": "e7237efb7d3bfdc2b6464a7154f6de41fae00eb1d1d07e02e95987f6ed33ec5d",
+        "docs/planning/evidence/rust-pwa/silent-home.log": "31a2e2207e247377bdfbfaf9a1d3ec6702347749fb3f8501dbe4dae5615be183",
+        "docs/planning/evidence/rust-pwa/silent-new.log": "e63276209ae24737776ab7bf2e7ffedc12da6296c71162c7c7979e1b6e67b3d0",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
+        "tools/build_voice.py": "aba299c619fd79936ea2139159304ef57f3719c4b464d293eb53561a5bffa64c"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-speaker-assets": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "eeacf64a75c634906a118f0fdd7f3298a7beea13ca6431dfdd58185b6d44d876",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
+    "voice-speech-temp-cleanup": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "1e733a743bb1dd8da53fba6bd5c5712aa5326e2881ee1b25402eb38562c049b8",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "2026-12-19 mxs8ytt4-h-885hj8 partial-cleanup.log before/after and test_native_rehearsal.py exit 0"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/engine-auto.log": "07ca95e6682e29e6c7882c9a0e8b8bf325f76f2f6c5cc5199ad87297230e91eb",
+        "docs/planning/evidence/rust-pwa/partial-cleanup.log": "2b8ddc08c2284cdbf6d5b4e39679fff5b313d71832a4c492f2dade54c5a8a96c",
+        "src/browser_pipe.ts": "02e54adf6df90257380058989101ae1796096eea468d2c3674f1860298e887b7",
+        "src/speech_temp.ts": "aeb855926acc7c684fbc5d0d0953851f268169e69df80e0acf3b3f1066a07b8e",
+        "src/voice_preview.ts": "1d469e794c82f643234d87bd1b4e748b39f9fc869be7bdb3e1242fc481641652",
+        "tests/speech_temp.test.mjs": "a6955afaa6746bcc90d2a1b65765f8fbea5108af00e8b9ef0f53b1a159b786b7"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-unsent-on-end": {
+      "applied": "2026-12-22T04:37:21+00:00",
+      "note_sha256": "68e4e28e9b0e73dc5a7136b6354e933bc7c08608bc24439f3026077410694935",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T04:37:21+00:00",
+        "reference": "2026-12-19 mxs8ypci-e-ma4b47 unsent-order.log 212 passed; reply-menu.log 28 passed"
+      },
+      "sources": {
+        "docs/planning/evidence/rust-pwa/unsent-order.log": "728655f3c9d1752683e055b0e6e1fdf90533738efed00cbf51dcb9e145915e90",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "live_controller.ts": "ffb3cb4a324502e5bf19b8eb8b0490da85032b112b62b59a44e25aa20c5b826e",
+        "src/desktop_channel.ts": "1bf96da1daa2cf0902d683fd32f9357df3266a7469811cfbdedaef1b23111903",
+        "src/native_draft.ts": "bfcd82cb06cd0c8ca2d5ca7824e2b1f59a959f6c6a2403032e1ad7c396a5ba46",
+        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9",
+        "tests/desktop_overlay.test.mjs": "f46509b497b2cc7a63e5dfa8c910f51b0bbaf6246bd4331003c26aab48ccace9"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "voice-windows-return-observation": {
+      "applied": "2026-12-22T04:37:35+00:00",
+      "note_sha256": "5d83b037a3d3f41320a78d89671a423dc83ffd7fcaaa1c1e7311ff3488b00627",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T04:37:35+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "06c01ba407eb109d8429ad393dac8864e0a9dc848ae17eb6f54d1301afa70372",
+        "docs/planning/evidence/rust-pwa/windows-return-real-click.log": "e25893bc27dd812e4ddaecd0bf854de51bbc418d7e1a57bf8571e237c031b23d",
+        "docs/planning/evidence/rust-pwa/windows-return.md": "db995ac6c1f41ad37b3520a3a0ac106c7352fd27c6f719b318273a107233a6cc",
+        "gui/init.js": "a26669876144028960d575330b9ccb3db3af17aef8da5a22b9ce1b50c8de6edc",
+        "native/desktop-return.patch": "a915f198fa7d84f8f022230ee5792d3282eebed8fbe5c3c0f17b15aed4f79a77"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "windows-dictation-stop-acknowledgment": {
+      "applied": "2026-12-22T00:47:02+00:00",
+      "note_sha256": "9a549705890cf5f536e5e241fbd2055a36fa5ef5bfa1c1a480a91bbe44d10008",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:47:02+00:00",
+        "reference": "Owner instruction 2026-12-17: no-op re-pin to align the recorded provenance origin with the note's own frontmatter"
+      },
+      "sources": {
+        "stack/asr_worker.py": "fe672d642e4901a6e768e1d76a3ba1962ad428914666055a49dfe82ee3eb92ae",
+        "tests/test_asr_vulkan.py": "6b3f51c36b451ff59ef785199e385f8945fa1572954849ed4b7f102d2c166b2e",
+        "tests/test_windows_dictation.py": "664a6d44249fc2d8c4b85bbca8109d483b89d069faac3d55bf300f1eda3a0cf3",
+        "voice_helper.py": "1cce9261b341027b213c5ef98165081868818c3465f90d4907207890ea3f894a"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     }
   },
   "version": 1

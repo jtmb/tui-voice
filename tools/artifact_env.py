@@ -31,6 +31,8 @@ RUN = PROJECT / "runs/storage-setup-20261114"
 LIMIT = 100_000_000_000
 MIN_FREE_BYTES = 15 * 1024**3
 METADATA_ALLOWANCE = 65_536
+RUST_MIN_FREE = 50_000_000_000
+RUST_MAX_PEAK = 50_000_000_000
 
 
 def legacy_paths():
@@ -318,7 +320,21 @@ def check_reserves(reserve):
     }
 
 
-def environment(*, report=False):
+def rust_admission(reserve, usage):
+    """Rust adds a toolchain and caches; enforce the stricter project policy."""
+    planned = reserve + METADATA_ALLOWANCE
+    if planned + usage["charged_bytes"] > RUST_MAX_PEAK:
+        raise RuntimeError("Rust output exceeds the 50 GB combined ceiling")
+    for label, root, extra in (("checkout", REPO, 0), ("output", RUN, planned)):
+        available = shutil.disk_usage(root).free
+        if available - extra < RUST_MIN_FREE:
+            raise RuntimeError(
+                f"Rust {label} reserve below 50 GB: free={available}, "
+                f"additional required={RUST_MIN_FREE + extra - available}"
+            )
+
+
+def environment(*, report=False, rust=False):
     env = os.environ.copy()
     # npm prefers lowercase aliases in some child contexts. Remove conflicting
     # inherited aliases and use one consistent uppercase Windows/WSL contract.
@@ -346,6 +362,22 @@ def environment(*, report=False):
         "APPDATA": RUN / "build-appdata/roaming",
         "LOCALAPPDATA": RUN / "build-appdata/local",
     }
+    if rust:
+        locations.update(
+            {
+                "CARGO_HOME": RUN / "cache/cargo",
+                "RUSTUP_HOME": RUN / "cache/rustup",
+                "CARGO_TARGET_DIR": RUN / "build/rust-target",
+                "TRUNK_STAGING_DIR": RUN / "build/web-stage",
+                "TRUNK_BUILD_DIST": RUN / "build/web-dist",
+            }
+        )
+        env["CARGO_NET_OFFLINE"] = "true"
+        # The installer never edits the user's PATH. Select only the
+        # accounted toolchain for this process and its build children.
+        env["PATH"] = (
+            str(locations["CARGO_HOME"] / "bin") + os.pathsep + env.get("PATH", "")
+        )
     for key, path in locations.items():
         if IS_WINDOWS:
             require_plain_path(path)
@@ -425,6 +457,9 @@ def main():
     parser.add_argument(
         "--reserve-bytes", type=int, help="additional planned peak for this command"
     )
+    parser.add_argument(
+        "--rust", action="store_true", help="admit and route Rust build outputs"
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -444,7 +479,9 @@ def main():
     peak = usage["charged_bytes"] + reserve + METADATA_ALLOWANCE
     if peak > LIMIT:
         raise RuntimeError(f"Insufficient budget: planned charge {peak}")
-    env = environment(report=args.report)
+    if args.rust:
+        rust_admission(reserve, usage)
+    env = environment(report=args.report, rust=args.rust)
     if args.report:
         print(
             json.dumps(

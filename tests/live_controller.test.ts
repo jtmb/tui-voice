@@ -71,7 +71,7 @@ test("live turns submit once and speech begins before the completed response", a
   f.turn(1, "What changed?")
   f.controller.executionEnded(f.identity())
   await settled()
-  assert.deepEqual(f.spoken, ["The first change is ready.", "And this is the last word"])
+  assert.deepEqual(f.spoken, ["The first change is ready.", "And this is the last word."])
   assert.deepEqual(f.prompts, ["What changed?"])
   assert.equal(f.states.at(-1), "listening")
   await f.controller.stop()
@@ -397,7 +397,7 @@ test("Markdown fences and URL targets are not spoken, including fences split ove
   // Owner decision 2026-12-04: a skipped code block is announced with one cue.
   // The first sentence goes alone (nothing else was ready); what was waiting then goes together.
   assert.equal(f.spoken[0], "Before.")
-  assert.equal(f.spoken.join(" "), "Before. Code skipped. See the docs. After")
+  assert.equal(f.spoken.join(" "), "Before. Code skipped. See the docs. After.")
   assert.ok(!f.spoken.join(" ").includes("secret"))
   await f.controller.stop()
 })
@@ -487,7 +487,7 @@ const REVIEW_CASES: [string, string, string][] = [
     "Code skipped. Next item."],
   ["an ATX heading closes the paragraph: the indented line after it is code",
     "# Heading\n    secretCall()\n\nAfter.",
-    "Heading Code skipped. After."],
+    "Heading. Code skipped. After."],
   ["a quote opened under a paragraph starts empty: indented code inside it is code",
     "Intro.\n>     secretCall()\n\nAfter.",
     "Intro. Code skipped. After."],
@@ -508,25 +508,25 @@ const REVIEW_CASES: [string, string, string][] = [
     "Code skipped. After."],
   ["a lone tag cannot interrupt a paragraph, so the fence after it is code",
     "Para\n<span>\n~~~\nsecretCall()\n~~~\nAfter.",
-    "Para <span Code skipped. After."],
+    "Para <span. Code skipped. After."],
   ["a backtick in a backtick fence's info string makes it text; the real fence after it is code",
     "```js`x\n````\nsecretCall()\n````\nAfter.",
     "Code skipped. After."],
   ["a paragraph of only link definitions has no heading text: `===` under it is paragraph text",
     "[ref]: /url\n===\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter.",
-    "=== Code skipped. After."],
+    "===. Code skipped. After."],
   ["an unbalanced parenthesis makes a bare destination invalid: the line is heading text",
     "[ref]: /url(\n===\n    secretCall()\n\nAfter.",
-    "[ref]: /url( Code skipped. After."],
+    "[ref]: /url(. Code skipped. After."],
   ["balanced and escaped parentheses keep a definition valid",
     "[a]: /u(r)l\n[b]: /u\\(rl\n===\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter.",
-    "=== Code skipped. After."],
+    "===. Code skipped. After."],
   ["a space then a tab is four columns: the unfinished line is indented code while it streams",
     " \tsecretCall(); // Do not read. \n\nAfter.",
     "Code skipped. After."],
   ["an indented continuation line is still a definition (paragraph lines lose their indentation)",
     "[a]: /one\n    [b]: /two\n===\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter.",
-    "=== Code skipped. After."],
+    "===. Code skipped. After."],
   ["a destination on the next line is never spoken while it streams",
     "[ref]:\n/url \"Use it. Then exit\"\nAfter.",
     "[ref]: After."],
@@ -535,7 +535,7 @@ const REVIEW_CASES: [string, string, string][] = [
     "After."],
   ["a link definition whose title spans lines is still only a definition",
     "[ref]: /url\n'title\nmore'\n===\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter.",
-    "'title === Code skipped. After."],
+    "'title. ===. Code skipped. After."],
   ["a diff-looking line is still paragraph text to Markdown: `2.` cannot interrupt it",
     "@@ hunk @@\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter.",
     "Code skipped. After."],
@@ -550,22 +550,22 @@ const REVIEW_CASES: [string, string, string][] = [
     "Code skipped. After."],
   ["an ATX heading interrupts the paragraph of a list item: it is not a lazy line",
     "- Item text\n## Heading\n    secretCall()\n\nAfter.",
-    "Item text Heading Code skipped. After."],
+    "Item text. Heading. Code skipped. After."],
   ["a list item opened under a paragraph starts empty: indented code inside it is code",
     "Intro.\n- item\n\n      secretCall()\n\nAfter.",
-    "Intro. item Code skipped. After."],
+    "Intro. item. Code skipped. After."],
   ["a `- ` under a paragraph is a heading underline; the indented line after it is code",
     "Title\n- \n      secretCall()\n\nAfter.",
-    "Title Code skipped. After."],
+    "Title. Code skipped. After."],
   ["an empty sibling item: its indented content is code",
     "- Item\n- \n      secretCall()\n\nAfter.",
-    "Item Code skipped. After."],
+    "Item. Code skipped. After."],
   ["a pipe row indented four spaces is indented code, not a table",
     "    | a | b |\n    secretCall()\n\nAfter.",
     "Code skipped. After."],
   ["a fence marker that `marked` accepts as a fence is skipped (lenient reading)",
     "Para\n\t~~~\nsecretCall()\n~~~\nAfter.",
-    "Para Code skipped."],
+    "Para. Code skipped."],
   ["a numbered pipe line is spoken without its marker while streaming too",
     "Intro.\n1. | a | b |\nAfter.",
     "Intro. | a | b | After."],
@@ -577,7 +577,7 @@ const REVIEW_CASES: [string, string, string][] = [
     "Code skipped. After."],
   ["a quote line that leaves the list item ends the fence; its marker opens new code",
     "- Item\n  > ~~~\n  > a()\n> ~~~\n> secretCall()",
-    "Item Code skipped."],
+    "Item. Code skipped."],
   ["a fence ends with its quote; a bare marker after it opens new code",
     "> ~~~\n> a()\n~~~\nsecretCall()",
     "Code skipped."],
@@ -586,10 +586,10 @@ const REVIEW_CASES: [string, string, string][] = [
     "Code skipped."],
   ["a fence under a nested item of a numbered list",
     "1. Step one:\n   - sub item\n     ~~~\n     secretCall()\n     ~~~\nAfter.",
-    "Step one: sub item Code skipped. After."],
+    "Step one: sub item. Code skipped. After."],
   ["a marker four spaces past its nested block is not a fence",
     "- item\n\n      ~~~\n  Words.",
-    "item Code skipped. Words."],
+    "item. Code skipped. Words."],
   ["a bracketed label that becomes a link after `?]`",
     "See [Read?](https://secret.example/x) now.\nOk.",
     "See Read? now. Ok."],
@@ -639,7 +639,7 @@ test("spoken summary: a link label over 999 source characters (escapes included)
   }
   // 999 characters exactly is still a definition: nothing of it is spoken.
   const valid = "[" + "a".repeat(997) + "\\[]: /url\n===\n2. ~~~\n   ~~~\n   secretCall()\n   ~~~\nAfter."
-  assert.equal(speechText(valid, true), "=== Code skipped. After.")
+  assert.equal(speechText(valid, true), "===. Code skipped. After.")
 })
 
 test("spoken summary: random nested quotes, lists and fences stream prefix-stably and never speak a fenced line", () => {
@@ -687,7 +687,45 @@ test("spoken summary: a digit that may start a numbered item is held, never spok
   assert.equal(speechText("Intro.\n1", false), "Intro.")
   assert.equal(speechText("Intro.\n1.", false), "Intro.")
   assert.equal(speechText("Intro.\n1. Item one\n", false), "Intro. Item one")
-  assert.equal(speechText("Intro.\n1", true), "Intro. 1")
+  assert.equal(speechText("Intro.\n1", true), "Intro. 1.")
+})
+
+test("spoken summary: headings and list items end like spoken sentences; a wrapped paragraph does not", () => {
+  const reply = "## Summary\nThe fix is in\nand it works\n\n- Faster start\n- Clearer pauses\n\nAll good"
+  assert.equal(speechText(reply, true),
+    "Summary. The fix is in and it works. Faster start. Clearer pauses. All good.")
+  // Owner report 2026-12-07: without these endings the voice ran a heading
+  // and a list into one flat sentence.
+  assert.equal(speechText("Here is what changed:\n- One", true), "Here is what changed: One.")
+  // While streaming, every earlier output is a prefix of every later one:
+  // a mark is only ever appended where a block has ended.
+  let previous = ""
+  for (let end = 1; end <= reply.length; end++) {
+    const now = speechText(reply.slice(0, end), end === reply.length)
+    assert.ok(now.startsWith(previous), `${JSON.stringify(previous)} -> ${JSON.stringify(now)}`)
+    previous = now
+  }
+})
+
+test("a long `===` line is held until decided; the Setext heading and the next sentence are both spoken", async () => {
+  // Review 2026-12-07: a 370-character unfinished `===` line was spoken as
+  // prose, then became a Setext underline, and the next sentence was skipped.
+  const f = fixture()
+  f.start(1); f.end(1); f.turn(1, "Explain")
+  await settled()
+  f.step("reply")
+  const first = "Heading\n" + "=".repeat(370) + " "
+  f.delta("reply", first)
+  await settled()
+  assert.ok(f.spoken.every(call => !call.includes("=")), "an undecided underline is never spoken")
+  f.delta("reply", "\nDetails are ready.\n")
+  f.final("reply", `${first}\nDetails are ready.\n`)
+  f.controller.executionEnded(f.identity())
+  await settled()
+  const said = f.spoken.join(" ")
+  assert.ok(!said.includes("="), said)
+  assert.match(said, /Heading\. Details are ready\./)
+  await f.controller.stop()
 })
 
 test("controller speech for the review counterexamples never contains skipped content", async () => {
@@ -734,7 +772,8 @@ test("long punctuation-free responses stream bounded phrases and preserve the fi
   assert.ok(f.spoken.length >= 2)
   f.final("reply", text)
   await settled()
-  assert.equal(f.spoken.join(" "), text)
+  // The finished reply's last line gets a spoken ending; no word is lost.
+  assert.equal(f.spoken.join(" "), `${text}.`)
   assert.ok(f.spoken.every(call => call.length <= 700), "one call stays inside the batch cap")
   await f.controller.stop()
 })
@@ -1436,7 +1475,7 @@ test("text from unknown steps and replayed events cannot leak into live speech",
   f.controller.executionEnded({sequence: 102})
   f.controller.textDelta({assistantMessageID: "reply", ordinal: 1, delta: "Late text.", sequence: 103})
   await settled()
-  assert.deepEqual(f.spoken, ["Speak once.", "Final word"])
+  assert.deepEqual(f.spoken, ["Speak once.", "Final word."])
   await f.controller.stop()
 })
 
@@ -1471,11 +1510,11 @@ test("a late final after execution end keeps the last word instead of speaking a
   assert.deepEqual(f.spoken, ["The result is done."])
   f.final("reply", "The result is done. The last word is hello", 0)
   await settled()
-  assert.deepEqual(f.spoken, ["The result is done.", "The last word is hello"])
+  assert.deepEqual(f.spoken, ["The result is done.", "The last word is hello."])
   // After the finish, a late delta cannot restart speech.
   f.delta("reply", " Late extra.", 1)
   await settled()
-  assert.deepEqual(f.spoken, ["The result is done.", "The last word is hello"])
+  assert.deepEqual(f.spoken, ["The result is done.", "The last word is hello."])
   await f.controller.stop()
 })
 

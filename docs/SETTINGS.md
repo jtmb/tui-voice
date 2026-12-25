@@ -1,8 +1,12 @@
 # Settings
 
-On Desktop, open **Settings → Voice**, choose **Voice settings** from the
-composer's Voice pill, or run `/voices`. All three open the same native
-Settings page, with Voices, Dictation, Read-aloud, Live, and Keybinds tabs.
+On Desktop, open **Settings → Voice**, or run `/voices`. On the stock 2.6
+Psychoscript page the Voice page has titled sections: **Getting started** (the
+first-visit guide), **Read aloud** (read-aloud switch, reading voice, local
+playback, local clones), **Speech models** (idle unload and **Free memory
+now**), **Live conversation** (status, with End Live only while Live is on)
+and **Shortcuts**; the earlier Voice pill
+bundle used Voices, Dictation, Read-aloud, Live, and Keybinds tabs.
 Microphone tuning is still configured in the TUI.
 
 ## Desktop Live tab
@@ -12,11 +16,12 @@ Microphone tuning is still configured in the TUI.
 | Live conversation | Off | On/Off | Starts hands-free conversation in the open chat, or stops the current run. In another chat in the same window, Live shows status and offers **Return to chat** and **Turn Live off** while the original tab remains available. Live is Off after every restart. Same as the Voice pill row and `Ctrl+Alt+L`. |
 | Where your words go | Not checked | — | After Live starts: "This machine" for a local endpoint, or "Cloud · provider/model" when finalized turns and replies leave the machine. |
 | Speak Live replies | On | On/Off | Live's own reply sound (`liveMuted`). Never changes read-aloud. |
-| Pause before sending | 0.8 s | 0.5, 0.8, 1.2, 2 s | How long you stay quiet to finish a spoken turn before Live submits it (`liveSilence`, clamped to 0.2–5 s). If a reply is running, OpenCode queues the finished turn. |
+| Pause before sending | 0.8 s | 0.5, 0.8, 1.2, 2 s | How long you stay quiet to finish a spoken turn (`liveSilence`, clamped to 0.2–5 s). Live sends the finished turn as **Steer**, so it can reach the next model step while the chat is still working. |
 
 While Live is On, the Voice footer beside the original message box shows a short,
 read-only preview of your newest recognized words. The preview never edits the
-draft. Once OpenCode accepts the finished turn, Live clears its copy.
+draft or submits words. Once OpenCode accepts the finished turn, Live clears
+its preview. The turn appears in chat on delivery, not in the ordinary queue.
 
 Both values are stored in the Desktop `prefs` store beside read-aloud. The Live
 shortcut is the `live` row on the Keybinds tab (default `Ctrl+Alt+L` on both
@@ -36,9 +41,12 @@ native-sized (`large`), themed by the active OpenCode theme, and closes with
 | Speech threshold | -35 dB | -25, -30, -35, -40, -45 | Sustained (RMS) noise gate, calibrated like the old peak gate; never stops recording |
 | Input gain | +6 dB | 0, 3, 6, 9, 12, 15, 18 dB | Boost a quiet input |
 | Test microphone | — | action | Records 2 s and shows RMS/peak |
-| Read replies aloud | On | On/Off | Local Kokoro read-back; footer speaker Replies control toggles this too |
+| Read replies aloud | Off | On/Off | Local Kokoro read-back; footer speaker Replies control toggles this too |
 | Read-aloud voice | Heart | 54 Kokoro originals and 10 local blends | Kokoro preset for read-back |
 | Test read-aloud | — | action | Plays a sample in the selected voice's language; mute/unmute resumes it |
+| Unload voice models when idle | 30 min | Off (never), 5, 10, 15, 30, 60 min | Frees the loaded Whisper/Kokoro models after this long without dictation or read-aloud; they reload on the next use |
+| Unload voice models now | — | action | Stops loaded Whisper/Kokoro models immediately when Live, dictation and read-aloud are idle; they reload on the next use |
+| Reset to defaults | — | action | Restores the defaults below |
 
 Fixed Japanese and Mandarin auditions use Kokoro v1.0 phonemes generated
 offline with Misaki 0.9.4 (`Cutlet` and the v1.0 Mandarin `ZHG2P`). The sample
@@ -46,11 +54,9 @@ text and phonemes are paired in `stack/voice-samples.json`. Auditions still
 synthesize locally in the selected voice; no recording, extra dictionary,
 or runtime download is needed. This does not replace the installed
 phonemizer for arbitrary replies.
-| Unload voice models when idle | 30 min | Never, 1, 5, 10, 30 min, 1 hour | Frees the loaded Whisper/Kokoro models after this long without dictation or read-aloud; they reload on the next use |
-| Reset to defaults | — | action | Restores the defaults below |
 
 Defaults: manual on/off recording, automatic mic, **−35 dB**, **+6 dB**, read-aloud
-**On**, **Heart**, models unload after **30 min** idle.
+**Off**, **Heart**, models unload after **30 min** idle.
 
 ## Voice model loading and unloading
 
@@ -73,6 +79,19 @@ starts a moment late.
 
 `TUI_VOICE_WARM_IDLE` (seconds) still sets the limit when you have never chosen
 one in the dialog; a choice made in the dialog wins.
+
+Desktop Voice Settings has the same auto-unload choices (Off, 5, 10, 15, 30 or
+60 minutes) and an **Unload now** button. In Desktop 2.6.5 they travel through
+the plugin RPC `tui-voice.desktop` (`request` op `set-idle` / `unload`) to the
+same helper; the window fetches the per-process RPC token from the server's
+loopback broker, while the earlier native source build used
+`/api/voice-desktop` (the window falls back to it when RPC is absent).
+Changing the limit saves it and updates running workers, and unloading stops
+both workers only when no Live session, dictation, reply or preview is active.
+Both surfaces use the same local helper and load no cloud speech model.
+The stock 2.6.5 page keeps long-running model data in this single page and
+does not require the companion composer patch; see
+[Desktop 2.6.5 plugin installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
 
 ## Tuning missing words
 

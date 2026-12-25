@@ -1,6 +1,6 @@
 """Size-based rotation for the voice stack's text logs.
 
-The shape matches `plugins/goal-auto-resume/src/rotation.ts` and the plugin's
+The shape matches `plugins/opencode-goal-enhancements/src/rotation.ts` and the plugin's
 `src/log_rotation.ts`: rename the active file to `.1`, shift older backups down,
 remove only the oldest whole file, and never truncate a line. `voice_helper.py`
 already applies the same 1 MB + one backup policy to `voice.log`; the other

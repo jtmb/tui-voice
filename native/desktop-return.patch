@@ -1,0 +1,26 @@
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/aux_windows/mod.rs b/packages/desktop/apps/desktop/src/plugin_host/aux_windows/mod.rs
+index dda39403..876fd5e3 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/aux_windows/mod.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/aux_windows/mod.rs
+@@ -260,6 +260,21 @@ mod native {
+             WindowAction::Close { id } => (id, AuxWindowEvent::RequestClose),
+             WindowAction::SetTitle { id, title } => (id, AuxWindowEvent::SetTitle(title)),
+             WindowAction::SetAlwaysOnTop { id, always_on_top } => (id, AuxWindowEvent::SetAlwaysOnTop(always_on_top)),
++            // Voice may hand focus back only from its own focused call
++            // window. The destination is the owning App, never a supplied
++            // handle, the last active window, or a session lookup.
++            WindowAction::Focus { id } if &**plugin == "tui-voice" && id == "@voice-parent" => {
++                let key = entry_key(plugin, "voice-call");
++                if entry_ref(app, &key).is_some_and(|entry| {
++                    !entry.withdrawn && entry.phase.is_focused()
++                })
++                    && app.plugins.half(plugin).is_some()
++                    && let Some(parent) = app.app_handle()
++                {
++                    parent.focus();
++                }
++                return;
++            }
+             WindowAction::Focus { id } => (id, AuxWindowEvent::RequestFocus),
+             WindowAction::Withdraw { id, on_close } => {
+                 let key = (plugin.clone(), id.clone());

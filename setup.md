@@ -8,12 +8,31 @@ speech needs no account or API key.
 [INSTALL.md](INSTALL.md) has more detail about the audio helpers and speech
 stack. For Arch and Ubuntu, follow [Linux setup](#linux-setup-arch-and-ubuntu).
 
+On stock OpenCode Desktop 2.6.5, Voice loads from global discovery as a
+Psychoscript GUI plus the plugin's server half (RPC `tui-voice.desktop`).
+Follow [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app)
+for the release install (`tools/install_desktop_release.py`), reload and
+verification; that path needs no native server patch.
+
+To get the microphone and Live buttons **inside the message box** on Windows,
+follow [Buttons in the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+It builds the installed OpenCode version with three small patches, keeps a
+backup of the stock app and can be undone with one command. An OpenCode update
+removes the buttons until it is repeated.
+
+For the opt-in Rust Voice extension, use a separate **isolated** source
+build of the native server 2.6.3. Follow
+[Native Voice installation](docs/NATIVE-INSTALL.md) for the exact
+revisions, preflight checks, application and rollback. Do not load the
+earlier Voice pill alongside the native composer controls. Ordinary
+speech stack setup does not patch Desktop or restart a shared server.
+
 ## What this changes
 
 | Change | Where |
 | --- | --- |
 | Registers the checkout once | global OpenCode `plugins/` for Desktop or TUI, or one global `cli.json` entry for a TUI-only checkout outside discovery |
-| Optionally builds the Desktop bundle for preflight | `dist/gui-experimental.cjs` in an inactive checkout only |
+| Installs the verified Desktop 2.6.5 plugin release and `gui/release.js` | `<data home>/tui-voice/release` and the plugin's `gui/` directory via `tools/install_desktop_release.py` |
 | Installs ffmpeg if missing | the plugin's `tools/` directory (Windows) or the distribution's package (Linux/WSL2) |
 | Downloads speech models and creates three virtualenvs | `%LOCALAPPDATA%\tui-voice\{service,voice}` (Windows) or `~/.local/share/tui-voice/{service,voice}` |
 | Writes a setup log | `~/.local/state/tui-voice/setup.log` (or the Windows state root) |
@@ -113,7 +132,14 @@ Expected: both stack directories with no `config_error`; at least one input
 device listed and the first one is the automatic choice.
 
 - **Global discovery:** with owner approval, run `opencode plugin list` and
-  expect one Voice entry.
+  expect one Voice entry. In Desktop 2.6.5, after installing the release
+  and reloading the server location and the window (View → Reload), check
+  that `/api/plugin` reports `tui-voice` with `server`, `tui` and `gui`
+  features active and that **Settings → Voice** shows the Voice page;
+  then run the RPC checks in
+  [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
+  The inline composer buttons require the companion host patch and are
+  not expected on a stock build.
 - **Terminal-only `cli.json`:** inspect the file for one Voice checkout entry
   and check that the checkout is not also discovered. With owner approval,
   confirm a fresh TUI outside the checkout shows one Voice footer panel.
@@ -135,7 +161,7 @@ log at `~/.local/state/tui-voice/voice.log`.
 
 1. Remove only the added discovery link or the entry from the global `cli.json`.
    If a checkout was placed directly in the discovery folder, move it out
-   instead of deleting it. Preserve the checkout and its tracked Desktop bundle.
+   instead of deleting it. Preserve the checkout.
 2. For terminal-only rollback, confirm the Voice entry is absent from
    `cli.json`; check that the footer is gone in a fresh TUI only with owner
    approval. For global discovery, check that the link or directory is gone
@@ -198,24 +224,27 @@ Changing the registration method means removing the old one, never leaving both.
    or `~/.local/share/tui-voice`. Leave GPU setup, cloned voices and Live
    Conversation off unless the owner explicitly chooses them.
 4. **Build only in an inactive checkout.** Terminal-only setup needs no
-   Node.js build. To check that the optional Desktop bundle builds from source,
-   use Node.js 24 LTS and npm (`node --version`, `npm --version`). On Arch
-   use `sudo pacman -S --needed nodejs npm`; on Ubuntu use
+   Node.js build. On Desktop 2.6.5, build and install the verified release
+   with `tools/build_voice.py` and `tools/install_desktop_release.py` as in
+   [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app);
+   do that in the active checkout only when the owner approved installation.
+   To run the local Node checks from source, use Node.js 24 LTS and npm
+   (`node --version`, `npm --version`). On Arch use
+   `sudo pacman -S --needed nodejs npm`; on Ubuntu use
    `sudo apt install nodejs npm` after refreshing package lists. If the distro
    version is too old, use [Node.js downloads](https://nodejs.org/en/download).
    Run from the Voice directory in a separate preflight checkout that is not
-   registered or discovered by the running app. These commands write to
-   `dist/gui-experimental.cjs`, which is tracked in Git. Never run them in the
-   active checkout or through the global plugin link. Install the locked build
-   dependencies without downloading the development Electron app:
+   registered or discovered by the running app:
 
    ```sh
-   ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
-   npm exec --offline -- vite build
-   node --check dist/gui-experimental.cjs
+   npm ci
+   npm run check
    ```
 
-   Do not copy the preflight bundle over the one in use.
+   The check runs the Node, Python and Rust suites and removes its temporary
+   state. It does not build, install or replace the Desktop plugin; the
+   legacy `dist/gui-experimental.cjs` Vite/Solid bundle is no longer part of
+   this plugin.
 5. **Use exactly one registration.** For Desktop, use the official Linux
    OpenCode download (Ubuntu `.deb` or Arch AppImage for your architecture) and
    **global discovery only**. [OpenCode V2](https://opencode.ai/docs/plugins)
@@ -261,10 +290,9 @@ Changing the registration method means removing the old one, never leaving both.
    No model call is needed to check installation.
 7. **Rollback.** Unlink only the link created for this setup or remove only
    the `cli.json` entry you added. If you placed a checkout directly in the
-   discovery folder, move it out without deleting it. Preserve the tracked
-   `dist/gui-experimental.cjs` in the installed checkout; do not replace it
-   with the preflight build. Remove only the disposable preflight checkout
-   you created. For the terminal-only route, check that the Voice entry is
+   discovery folder, move it out without deleting it. Preserve the checkout
+   and remove only a disposable preflight checkout you created. For the
+   terminal-only route, check that the Voice entry is
    gone from `cli.json`; with owner approval, check that the footer is gone
    in a fresh TUI. For global discovery, with owner approval, verify removal
    with `opencode plugin list` and reload with the same warning if needed.
@@ -282,5 +310,5 @@ transcription helper and Windows audio backends are not Linux steps.
 - It does not upload audio, use a cloud speech service or create an account.
 - It does not install a GPU stack: Vulkan ASR and cloned voices are separate,
   optional scripts named in INSTALL.md.
-- It does not prove that the packaged Desktop bundle, microphone or playback
+- It does not prove that the packaged Desktop plugin, microphone or playback
   works on a specific machine.

@@ -1,0 +1,466 @@
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands.rs b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands.rs
+index 730af227..492f53ac 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands.rs
+@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
+ use crate::plugin_host::{LiveVm, runtime::engine};
+ 
+ mod key;
+-pub use key::{key, panel_key, takes_chord};
++pub use key::{key, live_key_matches, panel_key, takes_chord};
+ 
+ mod menus;
+ pub use menus::{
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/key.rs b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/key.rs
+index 1b86384d..307169e1 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/key.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/key.rs
+@@ -210,6 +210,16 @@ pub fn takes_chord(app: &App, ev: &KeyEvent, tx: &Tx) -> bool {
+     matched
+ }
+ 
++/// Whether `ev` is the effective keybind of Voice's Live command.
++pub fn live_key_matches(app: &App, ev: &KeyEvent, tx: &Tx) -> bool {
++    let mut matched = false;
++    visit_matching(app, ev, tx, false, |_, id| id == "tui-voice.live", |_| {
++        matched = true;
++        false
++    });
++    matched
++}
++
+ /// A chord (with Ctrl, Alt or the primary key) of a command of a plugin with panels, ahead of the
+ /// pane that has the keyboard, as the side region's own commands are: Toggle terminal and New
+ /// terminal answer inside a focused terminal, Open review inside a focused file.
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/feature.rs b/packages/desktop/apps/desktop/src/plugin_host/feature.rs
+index c4d5dc60..07452606 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/feature.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/feature.rs
+@@ -232,7 +232,22 @@ impl opencode_kernel::Feature<App> for PluginHostFeature {
+                     } else {
+                         [0.0, 0.0]
+                     };
+-                    window_overlay_slots(s, p, dims)
++                    // Layout is read only while Voice draws, so other hosts stay unsubscribed.
++                    // Its view stands above everything on the message box: pills, queue and tray.
++                    let composer = crate::plugin_host::voice_overlay_running(s).then(|| {
++                        let [left, top, width, height] = cx.layout("composer")?;
++                        let pills = match rune::Tracked::untracked(&s.route) {
++                            crate::Route::Session { id, .. } => cx.layout(&format!("activity-pills-{id}")),
++                            _ => None,
++                        };
++                        let edge = match (pills, cx.layout("voice-live-space")) {
++                            (Some([_, pill, _, _]), _) => pill,
++                            (None, Some([_, space, _, room])) => space + room,
++                            (None, None) => cx.layout("composer-dock").map_or(top, |dock| dock[1].min(top)),
++                        };
++                        Some([left, edge, width, height])
++                    }).flatten();
++                    window_overlay_slots(s, p, dims, composer)
+                 }),
+         );
+         builder.register_overlay(
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/mod.rs b/packages/desktop/apps/desktop/src/plugin_host/mod.rs
+index 60a515a1..8cdd56fe 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/mod.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/mod.rs
+@@ -46,7 +46,7 @@ use rune::Tx;
+ use rune_psychoscript::Data;
+ 
+ pub use catalogs::Catalogs;
+-pub use commands::{SlashRun, commands, key, run_command, run_slash, run_slash_then, slash_commands};
++pub use commands::{SlashRun, commands, key, live_key_matches, run_command, run_slash, run_slash_then, slash_commands};
+ pub use contrib::{
+     code_block_actions, mcp_call, mcp_tools, mcp_tools_generation, menubar_items_in, open_link, run_menu_item,
+     run_menubar, server_menu_items, settings_search,
+@@ -77,7 +77,7 @@ pub use surfaces::{
+     home_main_slots, message_footer_slots, message_footer_version, message_menu_slots, pill_views, popover_view,
+     settings_page, settings_page_actions, settings_page_icon, settings_page_ids, settings_page_key,
+     settings_page_title, settings_pages, sidebar_footer_slots, sidebar_header_slots, sidebar_items, sidebar_section_slots, slot_with_orders, titlebar_items,
+-    invalidate_perf_window_slots, window_overlay_slots, window_slot,
++    invalidate_perf_window_slots, voice_overlay_running, window_overlay_slots, window_slot,
+ };
+ pub(crate) use surfaces::WINDOW_SLOT_REGIONS;
+ pub use trust::dialog as trust_dialog;
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/runtime/engine.rs b/packages/desktop/apps/desktop/src/plugin_host/runtime/engine.rs
+index f8195548..faeefd54 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/runtime/engine.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/runtime/engine.rs
+@@ -196,7 +196,7 @@ pub(crate) struct PsychoscriptEngine {
+         fn(&dyn LiveVm, &JsFn, &str, Option<server_sources::Settle>, &mut Tx),
+     pub(crate) render_opt_lazy:
+         fn(&App, &Pal, usize, &str, &JsFn, u64, &mut dyn FnMut() -> Data) -> Option<El>,
+-    pub(crate) window_overlay_slots: fn(&App, &Pal, [f32; 2]) -> Vec<El>,
++    pub(crate) window_overlay_slots: fn(&App, &Pal, [f32; 2], Option<[f32; 4]>) -> Vec<El>,
+     pub(crate) popover_view: fn(&App, &Pal) -> Vec<El>,
+     pub(crate) dialog_view_in: fn(&App, &Pal, &Cx<App>, opencode_plugin_spec::DialogLayer) -> Vec<El>,
+     pub(crate) tooltip_overlay: fn(&App, &Pal) -> Vec<El>,
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/ui/slots.rs b/packages/desktop/apps/desktop/src/plugin_host/ui/slots.rs
+index e7d72517..ad127273 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/ui/slots.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/ui/slots.rs
+@@ -384,11 +384,16 @@ pub fn sidebar_footer_slots(app: &App, p: &Pal) -> Vec<El> {
+ }
+ 
+ /// Plugins' `window.overlay` full-window overlays drawn below modals/lightboxes.
+-pub fn window_overlay_slots(app: &App, p: &Pal, dims: [f32; 2]) -> Vec<El> {
+-    crate::plugin_host::runtime::engine::ready(app).map_or_else(Vec::new, |e| (e.window_overlay_slots)(app, p, dims))
++pub fn window_overlay_slots(app: &App, p: &Pal, dims: [f32; 2], composer: Option<[f32; 4]>) -> Vec<El> {
++    crate::plugin_host::runtime::engine::ready(app).map_or_else(Vec::new, |e| (e.window_overlay_slots)(app, p, dims, composer))
+ }
+ 
+-pub(in crate::plugin_host) fn window_overlay_slots_impl(app: &App, p: &Pal, dims: [f32; 2]) -> Vec<El> {
++/// Whether the Voice plugin runs, so its overlay follows the composer.
++pub fn voice_overlay_running(app: &App) -> bool {
++    app.plugins.running().any(|(_, p)| p.manifest.id == "tui-voice")
++}
++
++pub(in crate::plugin_host) fn window_overlay_slots_impl(app: &App, p: &Pal, dims: [f32; 2], composer: Option<[f32; 4]>) -> Vec<El> {
+     let Some(found) = some_slots(app, SlotName::WindowOverlay.as_str()) else { return Vec::new() };
+     let plugins = rune::Tracked::untracked(&app.plugins);
+     let (server, dir) = active_context(app);
+@@ -406,6 +411,16 @@ pub(in crate::plugin_host) fn window_overlay_slots_impl(app: &App, p: &Pal, dims
+     // to window chrome underneath unless the plugin's own child takes input.
+     let layer = |i: usize, id: &str, built: El| {
+         let plugin_id = plugins.list[i].manifest.id.as_str();
++        // Keep the audio view in the same overlay when the sidebar opens or
++        // the editor grows. Its 128-point bottom spacer leaves a 14-point gap.
++        if plugin_id == "tui-voice" && id == "live-orb"
++            && let Some([left, top, width, _]) = composer
++            && width > 0.0 && left >= 0.0 && left + width <= dims[0] && top > 0.0 && top <= dims[1]
++        {
++            return with_stack_key_parts(&["plugin-window-overlay-", plugin_id, "-", id], |k| el().key(k))
++                .pin(Some(left), Some(0.0), Some(dims[0] - left - width), Some(dims[1] - top - 114.0))
++                .child(built);
++        }
+         with_stack_key_parts(&["plugin-window-overlay-", plugin_id, "-", id], |k| el().key(k))
+             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+             .child(built)
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/ui/surfaces.rs b/packages/desktop/apps/desktop/src/plugin_host/ui/surfaces.rs
+index 674b1ded..968238c1 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/ui/surfaces.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/ui/surfaces.rs
+@@ -352,7 +352,7 @@ pub use super::slots::{
+     draft_composer_after_slots, has_running_slot, has_slot, home_main_slots,
+     message_footer_slots, message_footer_version, message_menu_slots, pill_views,
+     sidebar_footer_slots, sidebar_header_slots, sidebar_items, sidebar_section_slots,
+-    slot_with_orders, titlebar_items, window_overlay_slots,
++    slot_with_orders, titlebar_items, voice_overlay_running, window_overlay_slots,
+ };
+ 
+ #[allow(clippy::too_many_arguments)]
+diff --git a/packages/desktop/apps/desktop/src/shell/view/composer.rs b/packages/desktop/apps/desktop/src/shell/view/composer.rs
+index 98324687..fa5a935f 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/composer.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/composer.rs
+@@ -10,6 +10,7 @@ mod dock;
+ mod keys;
+ mod toolbar;
+ pub(super) mod touch;
++pub(super) mod voice;
+ 
+ #[cfg(any(not(target_arch = "wasm32"), feature = "web-preview"))]
+ pub(super) use dock::composer_dock;
+@@ -611,6 +612,10 @@ impl ComposerHost for App {
+         }
+         toolbar::trailing(self, p, scope)
+     }
++    fn composer_voice(&self, p: &Pal) -> Option<(El, Option<El>)> {
++        let voice = voice::Voice::read(self)?;
++        Some((voice.mic(p), voice.live(p)))
++    }
+     fn composer_before_editor(&self, p: &Pal) -> Option<El> {
+         crate::dictation::preview(self, p)
+     }
+diff --git a/packages/desktop/apps/desktop/src/shell/view/composer/dock.rs b/packages/desktop/apps/desktop/src/shell/view/composer/dock.rs
+index 864461fb..11f902fa 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/composer/dock.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/composer/dock.rs
+@@ -731,7 +731,14 @@ pub(in crate::shell::view) fn composer_dock_with(
+             Some(dh) => { let mut hex = [0u8; 16]; with_prefixed_key("composer-body-dock-", hex_u64(dh, &mut hex), build_body) }
+         }
+     };
+-    dock.children(queue).children(above).children(plugin_before).child(body)
++    // The Live audio document stays mounted in window.overlay. Reserve its
++    // footprint so streaming text cannot run behind it, above everything that
++    // sits on the message box: a call never moves the tabs away from the box.
++    let voice_room = if missing { 0.0 } else { super::voice::room(s) };
++    let voice_space = (voice_room > 0.0).then(|| col().key("voice-live-space").w_full().h(voice_room)
++            .transition(Transition::none()));
++    dock.children(voice_space).children(queue).children(above).children(plugin_before)
++        .child(body)
+ }
+ 
+ /// Retained palette guard paired with [`super::AttachQueueUntrackedGuard`] so deferred retained
+diff --git a/packages/desktop/apps/desktop/src/shell/view/composer/voice.rs b/packages/desktop/apps/desktop/src/shell/view/composer/voice.rs
+new file mode 100644
+index 00000000..172d0403
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/view/composer/voice.rs
+@@ -0,0 +1,182 @@
++//! The Voice plugin's two message-box buttons: the microphone and the Live waveform.
++//!
++//! The plugin says what it is doing through hidden commands (`tui-voice.toolbar-*`); the buttons
++//! only draw it. Every phase a person waits in shows a spinner, every phase that listens or
++//! speaks moves, and hover, press and keyboard focus answer as OpenCode's own buttons do.
++
++use opencode_ui::focus::FocusExt as _;
++use rune::{Color, Cycle, El, LoopSpec, MotionIntent, Tx, el, icon, row};
++
++use crate::App;
++use crate::palette::Pal;
++
++/// Voice's own blue, the same in both themes. White on it passes 4.5:1.
++const BLUE: Color = Color { r: 0.022, g: 0.17, b: 0.70, a: 1.0 };
++/// The waveform's bars, in points.
++const BARS: [(&str, f32); 5] = [("bar-1", 4.0), ("bar-2", 9.0), ("bar-3", 14.0), ("bar-4", 7.0), ("bar-5", 4.0)];
++/// A quiet travelling light while the model works.
++const THINK: &[(f32, f32)] = &[(0.0, 0.35), (0.35, 1.0), (0.7, 0.35), (1.0, 0.35)];
++/// The recording halo's slow breath.
++const BREATH: &[(f32, f32)] = &[(0.0, 0.35), (0.5, 1.0), (1.0, 0.35)];
++
++/// Room for the call's orb, its status line and, in another chat, the way back: above everything
++/// that stands on the message box.
++const ROOM: f32 = 152.0;
++
++/// The room a running call takes, or nothing.
++pub(in crate::shell::view) fn room(app: &App) -> f32 {
++    if Voice::read(app).is_some_and(|voice| voice.call()) { ROOM } else { 0.0 }
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(super) enum Phase {
++    Idle,
++    /// Dictation: the microphone opens, records, and its words are written.
++    Opening,
++    Recording,
++    Writing,
++    /// Live: connecting, then listening, thinking or speaking, then ending.
++    Starting,
++    Listening,
++    Thinking,
++    Speaking,
++    Stopping,
++}
++
++pub(super) struct Voice {
++    pub(super) phase: Phase,
++    muted: bool,
++}
++
++impl Voice {
++    /// What the plugin last said, or `None` while it isn't running.
++    pub(super) fn read(app: &App) -> Option<Self> {
++        let commands = crate::plugin_host::commands(app, true);
++        let find = |id: &str| commands.iter().find(|(_, cmd)| cmd.id == id).map(|(_, cmd)| cmd);
++        find("tui-voice.toolbar-mic")?;
++        find("tui-voice.toolbar-live")?;
++        let said = find("tui-voice.toolbar-state").map_or("", |cmd| cmd.title.as_ref());
++        let mut words = said.split(' ');
++        let phase = match words.next().unwrap_or_default() {
++            "opening" => Phase::Opening,
++            "recording" => Phase::Recording,
++            "writing" => Phase::Writing,
++            "starting" => Phase::Starting,
++            "listening" => Phase::Listening,
++            "thinking" => Phase::Thinking,
++            "speaking" => Phase::Speaking,
++            "stopping" => Phase::Stopping,
++            // An older plugin half names only its two end commands.
++            _ if find("tui-voice.toolbar-end").is_some() => Phase::Listening,
++            _ if find("tui-voice.toolbar-finish").is_some() => Phase::Recording,
++            _ => Phase::Idle,
++        };
++        Some(Self { phase, muted: words.next() == Some("muted") })
++    }
++
++    /// A Live call is up.
++    fn call(&self) -> bool {
++        matches!(self.phase, Phase::Listening | Phase::Thinking | Phase::Speaking)
++    }
++
++    fn dictating(&self) -> bool {
++        matches!(self.phase, Phase::Opening | Phase::Recording | Phase::Writing)
++    }
++
++    pub(super) fn mic(&self, p: &Pal) -> El {
++        let glyph = |name: &str, color: Color| icon(crate::plugin_host::icons::resolve("tui-voice", name), 16.0).color(color);
++        match self.phase {
++            Phase::Opening => waiting(base("voice-mic", "Starting the microphone").disabled(true).focusable(false).fill(p.layer2), p, p.icon),
++            Phase::Writing => waiting(base("voice-mic", "Writing your words").disabled(true).focusable(false).fill(p.layer2), p, p.icon),
++            Phase::Recording => acts(base("voice-mic", "Finish dictation"), "tui-voice.toolbar-finish")
++                .fill(p.danger.alpha(0.14))
++                .hover(p.hover)
++                .press(p.pressed)
++                .press_scale(0.94)
++                .focus_inset(p)
++                .child(
++                    el().key("halo").absolute(0.0, 0.0).size(28.0, 28.0).radius(14.0).fill(p.danger.alpha(0.20))
++                        .looping(LoopSpec::cycle(Cycle { period: 1.6, phase: 0.0, stops: BREATH, still: 1.0, fps: 30.0 })),
++                )
++                .child(el().key("stop").size(10.0, 10.0).radius(2.0).fill(p.danger)),
++            _ if self.muted => acts(base("voice-mic", "Unmute microphone"), "tui-voice.toolbar-mic")
++                .fill(p.danger)
++                .hover(Color::WHITE.alpha(0.14))
++                .press(Color::BLACK.alpha(0.18))
++                .press_scale(0.94)
++                .focus_default(p)
++                .child(glyph("mic-off", if p.dark { Color::BLACK } else { Color::WHITE })),
++            // Between calls the button cannot answer: say so instead of ignoring a press.
++            Phase::Starting | Phase::Stopping => base("voice-mic", "Microphone").disabled(true).focusable(false)
++                .child(glyph("mic", p.icon_faint)),
++            _ => acts(base("voice-mic", if self.call() { "Mute microphone" } else { "Start dictation" }), "tui-voice.toolbar-mic")
++                .hover(p.hover)
++                .press(p.pressed)
++                .press_scale(0.94)
++                .focus_inset(p)
++                .child(glyph("mic", p.icon)),
++        }
++        .mr(6.0)
++    }
++
++    /// The Live button, or `None` while dictation has the microphone.
++    pub(super) fn live(&self, p: &Pal) -> Option<El> {
++        if self.dictating() {
++            return None;
++        }
++        let blue = |label: &'static str, id: &'static str| {
++            acts(base("voice-live", label), id)
++                .fill(BLUE)
++                .hover(Color::WHITE.alpha(0.16))
++                .press(Color::BLACK.alpha(0.20))
++                .press_scale(0.94)
++                .focus_default(p)
++        };
++        Some(match self.phase {
++            Phase::Starting => waiting(blue("Cancel Live", "tui-voice.toolbar-live"), p, Color::WHITE),
++            Phase::Stopping => waiting(base("voice-live", "Ending Live").disabled(true).focusable(false).fill(BLUE), p, Color::WHITE),
++            _ if self.call() => blue("End Live", "tui-voice.toolbar-end")
++                // Pointing at a running call shows what the press does.
++                .hover_group()
++                .child(bars(self.phase, self.muted).group_opacity(1.0, 0.0))
++                .child(
++                    el().key("stop").absolute(9.0, 9.0).size(10.0, 10.0).radius(2.0).fill(Color::WHITE).group_opacity(0.0, 1.0),
++                ),
++            _ => blue("Start Live", "tui-voice.toolbar-live").child(bars(Phase::Idle, false)),
++        })
++    }
++}
++
++fn base(key: &'static str, label: &'static str) -> El {
++    el().key(key).role("button").size(28.0, 28.0).radius(14.0).center()
++        .motion_intent(MotionIntent::CUT)
++        .preserve_focus_on_press(true)
++        .label_static(label).help(label).help_above()
++}
++
++fn acts(button: El, id: &'static str) -> El {
++    button.on_press(move |app: &mut App, tx: &mut Tx| {
++        crate::plugin_host::run_command(app, id, tx);
++    })
++}
++
++/// OpenCode's own ring. Under reduced motion it stands still, and the words above the box tell.
++fn waiting(button: El, p: &Pal, ink: Color) -> El {
++    button.child(rune_kit::Loader::new().size(16.0).color(ink).build(&crate::palette::kit(p)).key("spinner"))
++}
++
++/// The waveform: still at rest, breathing while it listens, lively while it speaks.
++fn bars(phase: Phase, muted: bool) -> El {
++    let ink = Color::WHITE.alpha(if muted && phase == Phase::Listening { 0.5 } else { 1.0 });
++    let bar = |(i, (key, h)): (usize, (&'static str, f32))| {
++        let bar = el().key(key).size(2.0, h).radius(1.0).fill(ink);
++        let step = i as f64;
++        match phase {
++            Phase::Listening if !muted => bar.looping(LoopSpec::scale(1.5, step * 0.17, 1.0, 0.62).fps(30.0)),
++            Phase::Speaking => bar.looping(LoopSpec::scale(0.42 + (i % 3) as f64 * 0.09, step * 0.11, 1.0, 0.38).fps(30.0)),
++            Phase::Thinking => bar.looping(LoopSpec::cycle(Cycle { period: 1.3, phase: i as f32 * 0.12, stops: THINK, still: 1.0, fps: 30.0 })),
++            _ => bar,
++        }
++    };
++    row().key("bars").gap(1.0).center_y().a11y_hidden().children(BARS.into_iter().enumerate().map(bar))
++}
+\ No newline at end of file
+diff --git a/packages/desktop/apps/desktop/src/shell/view/session/regions.rs b/packages/desktop/apps/desktop/src/shell/view/session/regions.rs
+index dea02e36..4c33f084 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/session/regions.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/session/regions.rs
+@@ -374,7 +374,8 @@ fn build_jump_inner(
+ pub(super) fn mount_jump_controls(s: &App, p: &Pal, mount: JumpMount<'_>) -> El {
+     let host = col()
+         .key("session-jump-controls")
+-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
++        // The pills stay on the message box: a Voice call's room opens above them, not between.
++        .pin(Some(0.0), Some(0.0), Some(0.0), Some(if mount.child || mount.location_missing { 0.0 } else { -super::super::composer::voice::room(s) }));
+     let Some(slot) = s.kernel.slots.try_untracked(&SESSION_OVERLAY_REGIONS) else {
+         return host.child(build_jump_inner(
+             s,
+diff --git a/packages/desktop/apps/desktop/src/workspace/lifecycle/new_worktree.rs b/packages/desktop/apps/desktop/src/workspace/lifecycle/new_worktree.rs
+index a9b31b7d..781bbea4 100644
+--- a/packages/desktop/apps/desktop/src/workspace/lifecycle/new_worktree.rs
++++ b/packages/desktop/apps/desktop/src/workspace/lifecycle/new_worktree.rs
+@@ -200,6 +200,15 @@ impl App {
+     }
+ 
+     pub(crate) fn draft_location_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
++        // Only defer the conflicting default to normal plugin dispatch.
++        // Never dispatch Live here or take over a user-defined location key.
++        let cycle = crate::keymap::Bind::LocationCycle;
++        if cycle.matches_tx(ev, tx)
++            && crate::keymap::overrides::get(cycle).is_none()
++            && crate::plugin_host::live_key_matches(self, ev, tx)
++        {
++            return false;
++        }
+         !crate::keys::is_bare_escape(ev, tx)
+             && opencode_feature_workspace_tools::new_worktree::draft_location_key(self, ev, tx)
+     }
+diff --git a/packages/desktop/crates/session-view/src/composer/mod.rs b/packages/desktop/crates/session-view/src/composer/mod.rs
+index e6837845..3e55489a 100644
+--- a/packages/desktop/crates/session-view/src/composer/mod.rs
++++ b/packages/desktop/crates/session-view/src/composer/mod.rs
+@@ -572,6 +572,10 @@ pub trait ComposerHost: TimelineHost {
+     fn composer_toolbar_trailing(&self, _p: &Pal, _scope: &str) -> Vec<El> {
+         Vec::new()
+     }
++    /// The Voice plugin's microphone and, while it applies, its Live button for the submit slot.
++    fn composer_voice(&self, _p: &Pal) -> Option<(El, Option<El>)> {
++        None
++    }
+     fn composer_before_editor(&self, _p: &Pal) -> Option<El> { None }
+     /// The height the composer holds while previews of other sizes replace its draft (Desktop's
+     /// history list keeps the height it opened over, `editor.tsx:249`).
+diff --git a/packages/desktop/crates/session-view/src/composer/view.rs b/packages/desktop/crates/session-view/src/composer/view.rs
+index 6e0d728c..86d69aed 100644
+--- a/packages/desktop/crates/session-view/src/composer/view.rs
++++ b/packages/desktop/crates/session-view/src/composer/view.rs
+@@ -611,6 +611,13 @@ fn build_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
+ fn build_submit_button<S: ComposerHost>(s: &S, p: &Pal, scope: &str, shell: bool) -> El {
+     let ready = ready(s);
+     let stop = stopping(s);
++    // The waveform, Send and Stop share one slot, also during a call. It is chosen here, inside the
++    // retained submit region, because typing re-renders this region and not the toolbar.
++    if !shell && !ready && !stop && !s.composer_busy() && !s.composer_dictating()
++        && let Some((_, Some(live))) = s.composer_voice(p)
++    {
++        return live;
++    }
+     // Send finishes a dictation and sends its words, so it stays live while one runs.
+     let live = ready || stop || s.composer_dictating();
+     let b = submit_button_face(p, stop, shell, live);
+@@ -757,7 +764,14 @@ fn composer_build<S: ComposerHost>(
+             let toolbar = (!docked || !shell).then(|| {
+                 // `trailing` hands its resolved model/agent meta to `items` through a one-shot
+                 // thread-local, so it must run first within this build.
+-                let trailing_items = s.composer_toolbar_trailing(p, scope);
++                let mut trailing_items = s.composer_toolbar_trailing(p, scope);
++                if !shell && !docked && !s.composer_dictating()
++                    && let Some((mic, _)) = s.composer_voice(p)
++                {
++                    // Outside shell mode the only trailing item is stock dictation.
++                    trailing_items.clear();
++                    trailing_items.push(mic);
++                }
+                 let items = s.composer_toolbar_items(p, scope, busy && ready(s));
+                 let submit = (!docked).then(|| make_submit(s, p, scope, shell));
+                 toolbar_frame(face_tr, flight.as_deref(), items, trailing_items, submit)

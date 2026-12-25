@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --paper: var(--background-base, light-dark(#f8f9fc, #14161b));
+  --ink: var(--text-strong, light-dark(#171b28, #f1f3fa));
+  --muted: var(--text-weak, light-dark(#51596e, #bac3d6));
+  --line: var(--border-base, light-dark(#777f94, #8f98aa));
+  --focus: var(--border-focus, light-dark(#254acf, #a9bdff));
+  font: 440 1rem/1.5 system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body, h1, h2, p, ul { margin: 0; }
+main {
+  max-inline-size: 32rem;
+  min-block-size: 100dvh;
+  margin-inline: auto;
+  padding: calc(env(safe-area-inset-top) + 16px) max(16px, env(safe-area-inset-right))
+           calc(env(safe-area-inset-bottom) + 16px) max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+header, nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+header span, p { color: var(--muted); }
+section:not([hidden]) { display: grid; gap: 16px; margin-block: auto; text-align: center; }
+h1 { font-size: 1.6rem; line-height: 1.2; font-weight: 670; }
+h2 { font-size: 1.25rem; font-weight: 530; }
+ul { text-align: start; padding-inline-start: 24px; }
+li + li { margin-block-start: 8px; }
+button, textarea {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  min-inline-size: 0;
+}
+button { flex: 1 1 auto; font-weight: 530; }
+button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button.primary { background: var(--ink); color: var(--paper); }
+button:disabled { color: var(--muted); background: transparent; border-style: dashed; }
+button.primary:disabled { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--muted); }
+button:disabled:hover { background: transparent; }
+p { text-wrap: pretty; }
+textarea { resize: vertical; width: 100%; }
+label { text-align: start; }
+.hint { font-size: .875rem; text-align: start; }
+.orb {
+  width: min(48vw, 24dvh, 12rem);
+  aspect-ratio: 1;
+  justify-self: center;
+  clip-path: circle(49%);
+  background:
+    radial-gradient(ellipse at 25% 18%, var(--voice-orb-glint, #defbfd) 0%, transparent 45%),
+    radial-gradient(ellipse at 75% 70%, var(--voice-orb-violet, #8650cf) 0%, transparent 58%),
+    conic-gradient(from 140deg, var(--voice-orb-depth, #162b6c), var(--voice-orb-ocean, #267291),
+      var(--voice-orb-mint, #81ecdf), var(--voice-orb-sky, #87b3fe), var(--voice-orb-depth, #162b6c));
+}

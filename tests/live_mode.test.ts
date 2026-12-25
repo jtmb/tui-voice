@@ -30,7 +30,7 @@ function fixture(options: {drainTimeoutMs?: number; captureCancelEnds?: boolean}
   // The server acknowledges the id Live sent; with autoDeliver it also delivers it.
   let autoDeliver = true
   let admission = async (input: any) => ({id: input.id ?? "input-1", sessionID: input.sessionID})
-  const captureDone = deferred()
+  let captureDone = deferred()
   const heard: string[] = []
   const restored: [string, string][] = []
   const prompts: any[] = []
@@ -88,10 +88,13 @@ function fixture(options: {drainTimeoutMs?: number; captureCancelEnds?: boolean}
   const mode = new LiveConversationMode(createOpenCodeLiveAdapter(context), {
     listen: emit => {
       captures++
+      // Unmute opens a new capture: each one has its own end.
+      if (captures > 1) captureDone = deferred()
+      const done = captureDone
       captureEvent = emit
       beginCapture()
-      return {done: captureDone.promise, stop: () => { captureStopped++ },
-        cancel: () => { captureCancelled++; if (options.captureCancelEnds ?? true) captureDone.resolve() }}
+      return {done: done.promise, stop: () => { captureStopped++ },
+        cancel: () => { captureCancelled++; if (options.captureCancelEnds ?? true) done.resolve() }}
     },
     warm: () => {},
     speak: async text => { heard.push(text) },
@@ -116,6 +119,149 @@ function fixture(options: {drainTimeoutMs?: number; captureCancelEnds?: boolean}
     counts: () => ({captures, speechStopped, captureStopped, captureCancelled}),
   }
 }
+
+test("Live puts its spoken-reply note in the chat's instructions on start and removes it on stop", async () => {
+  for (const failRemove of [false, true]) {
+    const f = fixture({drainTimeoutMs: 200})
+    const entries: string[] = []
+    ;(f.context.client.session as any).instructions = {entry: {
+      put: async (input: any) => { entries.push(`put ${input.sessionID} ${input.key}`) },
+      remove: async (input: any) => {
+        entries.push(`remove ${input.sessionID} ${input.key}`)
+        if (failRemove) throw new Error("server refused")
+      },
+    }}
+    await f.mode.start("chat-a")
+    assert.deepEqual(entries, ["put chat-a tui-voice-live-reply-style"], "added once, before any turn")
+    f.capture("speech_start", 1); f.capture("speech_end", 1); f.capture("turn", 1, "Hello there.")
+    await settled()
+    assert.equal(f.prompts.length, 1)
+    assert.equal(f.prompts[0].files, undefined, "no attachment on the spoken message")
+    const stopping = f.mode.stop()
+    f.endCapture()
+    await stopping
+    assert.deepEqual(entries.at(-1), "remove chat-a tui-voice-live-reply-style")
+    assert.equal(entries.filter(entry => entry.startsWith("put")).length, 1, "one put per Live run, not per turn")
+    const reported = f.errors.map(error => String(error?.message ?? error)).filter(text => /spoken-reply note/.test(text))
+    assert.equal(reported.length, failRemove ? 1 : 0, "a note left behind is reported once")
+  }
+})
+
+test("a style write that never answers cannot hold Live's start or Off open", async () => {
+  const f = fixture({drainTimeoutMs: 60})
+  const calls: string[] = []
+  ;(f.context.client.session as any).instructions = {entry: {
+    put: (_input: any, options: any) => { calls.push("put"); return new Promise((_resolve, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")))) },
+    remove: () => { calls.push("remove"); return new Promise(() => {}) },
+  }}
+  await within(f.mode.start("chat-a"), 2000) // start finishes despite a silent host
+  f.capture("speech_start", 1); f.capture("speech_end", 1); f.capture("turn", 1, "Still works.")
+  await settled()
+  assert.equal(f.prompts.length, 1, "Live still sends the turn")
+  const stopping = f.mode.stop()
+  f.endCapture()
+  await within(stopping, 2000) // Off finishes despite a silent host
+  assert.deepEqual(calls, ["put", "remove"], "an unanswered write may have landed, so removal is still tried")
+  assert.equal(f.errors.filter(error => /spoken-reply note/.test(String(error?.message ?? error))).length, 0,
+    "a note that may never have been written is not reported as left behind")
+})
+
+test("a rejected style write is not removed or reported on Off", async () => {
+  const f = fixture({drainTimeoutMs: 200})
+  const calls: string[] = []
+  ;(f.context.client.session as any).instructions = {entry: {
+    put: async () => { calls.push("put"); throw new Error("refused") },
+    remove: async () => { calls.push("remove") },
+  }}
+  await f.mode.start("chat-a")
+  const stopping = f.mode.stop()
+  f.endCapture()
+  await stopping
+  assert.deepEqual(calls, ["put"])
+  assert.equal(f.errors.length, 0)
+})
+
+test("muting the microphone closes capture while Live stays on; unmuting listens again", async () => {
+  mock.timers.enable({apis: ["setInterval"]})
+  try {
+  const f = fixture({drainTimeoutMs: 500})
+  const mic: boolean[] = []
+  ;(f.mode as any).hooks.micMuted = (value: boolean) => mic.push(value)
+  await f.mode.start("chat-a")
+  f.capture("listening", 0)
+  assert.equal(f.counts().captures, 1)
+  f.capture("speech_start", 1); f.capture("speech_end", 1); f.capture("turn", 1, "Explain it.")
+  await settled()
+  assert.equal(f.prompts.at(-1)?.text, "Explain it.")
+  const muting = f.mode.setMicMuted(true)
+  await settled()
+  assert.equal(f.counts().captureStopped, 1, "mute asks the helper to stop listening")
+  f.endCapture()
+  await muting
+  assert.equal(f.mode.active, true, "Live stays on while muted")
+  assert.equal(f.mode.micMuted, true)
+  assert.deepEqual(mic, [true])
+  assert.equal(f.errors.length, 0, "a muted microphone is not a failure")
+  // Replies still play while muted.
+  f.emit("session.execution.started", {}, 1)
+  f.emit("session.step.started", {assistantMessageID: "assistant-1"}, 2)
+  f.emit("session.text.delta", {assistantMessageID: "assistant-1", ordinal: 0, delta: "Still speaking. "}, 3)
+  await settled()
+  assert.deepEqual(f.heard, ["Still speaking."])
+  await f.mode.setMicMuted(true)
+  assert.equal(f.counts().captures, 1, "a repeated mute does nothing")
+  await f.mode.setMicMuted(false)
+  assert.equal(f.counts().captures, 2, "unmute opens a new capture")
+  assert.equal(f.mode.micMuted, false)
+  assert.deepEqual(mic, [true, false])
+  f.emit("session.text.ended", {assistantMessageID: "assistant-1", ordinal: 0, text: "Still speaking."}, 4)
+  f.emit("session.execution.ended", {outcome: "succeeded"}, 5)
+  await settled()
+  f.running(false)
+  await settled()
+  // A reopened helper numbers its turns from 1 again; Live must not treat them as old.
+  f.capture("speech_start", 1); f.capture("speech_end", 1); f.capture("turn", 1, "Back again.")
+  for (let i = 0; i < 3; i++) { mock.timers.tick(1000); await settled() }
+  assert.equal(f.prompts.at(-1)?.text, "Back again.")
+  const stopping = f.mode.stop()
+  f.endCapture()
+  await stopping
+  assert.equal(f.errors.length, 0)
+  } finally { mock.timers.reset() }
+})
+
+test("a mute that closes the microphone mid-sentence never blocks later turns", async () => {
+  mock.timers.enable({apis: ["setInterval"]})
+  try {
+    // Review 2026-12-07: a capture closed without its final left the open turn
+    // in the controller, and every later turn waited behind it forever.
+    const f = fixture({drainTimeoutMs: 500})
+    await f.mode.start("chat-a")
+    f.capture("listening", 0)
+    f.capture("speech_start", 1)
+    f.capture("partial", 1, "I was saying")
+    const muting = f.mode.setMicMuted(true)
+    await settled()
+    f.endCapture() // closed with no final for turn 1
+    await muting
+    assert.deepEqual(f.restored, [["chat-a", "I was saying"]], "the unfinished words go back to the draft")
+    await f.mode.setMicMuted(false)
+    f.capture("speech_start", 1); f.capture("speech_end", 1); f.capture("turn", 1, "New question.")
+    for (let i = 0; i < 3; i++) { mock.timers.tick(1000); await settled() }
+    assert.deepEqual(f.prompts.map(prompt => prompt.text), ["New question."])
+    const stopping = f.mode.stop()
+    f.endCapture()
+    await stopping
+  } finally { mock.timers.reset() }
+})
+
+test("a capture that ends on its own while unmuted still fails Live", async () => {
+  const f = fixture()
+  await f.mode.start("chat-a")
+  f.endCapture()
+  await settled()
+  assert.match(String(f.errors[0]?.message ?? f.errors[0]), /microphone stopped/)
+})
 
 test("the actual adapter, controller and mode wire capture to a local prompt and streamed speech", async () => {
   const f = fixture()

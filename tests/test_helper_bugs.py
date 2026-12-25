@@ -12,6 +12,7 @@ import signal
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import wave
@@ -291,6 +292,51 @@ class HelperBugTests(unittest.TestCase):
         self.assertTrue(played[-1].endswith(f"-{len(played) - 1}.wav"))
         self.assertEqual(list(self.root.glob("*.wav")), [])
 
+    def test_cold_fallback_prefetch_never_reports_voice_busy(self):
+        # Owner report 2026-12-14: "Read aloud failed: Local speech failed: Voice is
+        # busy; wait for the current turn to finish". With the warm worker down,
+        # the two prefetch threads both fell back to one cold engine whose speak()
+        # refuses a second caller instead of waiting (stack/web_voice.py).
+        text = "A sentence for the speech queue. " * 30
+        spoken, played = [], []
+
+        class ColdEngine:
+            def __init__(self):
+                self.lock = threading.Lock()
+
+            def speak(self, chunk, voice):
+                if not self.lock.acquire(blocking=False):
+                    raise ValueError(
+                        "Voice is busy; wait for the current turn to finish"
+                    )
+                try:
+                    threading.Event().wait(0.05)
+                    spoken.append(chunk)
+                    return wav_result()
+                finally:
+                    self.lock.release()
+
+        engine = ColdEngine()
+        with (
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", return_value=None),
+            patch.object(helper, "warm_speech_soon", return_value=None),
+            patch.object(helper, "voice", return_value=engine),
+            patch.object(
+                helper,
+                "play",
+                side_effect=lambda path, seconds: played.append(path.name),
+            ),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            result = helper.say(text, should_play=True)
+        self.assertTrue(result["ok"])
+        self.assertGreaterEqual(result["chunks"], 3)
+        self.assertEqual(len(spoken), result["chunks"])
+        self.assertEqual(len(played), result["chunks"])
+        self.assertTrue(played[0].endswith("-0.wav"))
+
     def test_long_wav_reaches_the_external_player_with_a_proportional_timeout(self):
         out = io.StringIO()
         with (
@@ -308,9 +354,10 @@ class HelperBugTests(unittest.TestCase):
             redirect_stdout(out),
         ):
             self.assertTrue(helper.say("Single long chunk.")["ok"])
-        run.assert_called_once_with(["silent-test-player"], timeout=115)
+        # 105 s of audio plus the spoken tail (0.35 s) rounds up to 106 s, +10 s.
+        run.assert_called_once_with(["silent-test-player"], timeout=116)
         events = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertIn({"event": "playing", "chunk": 0, "seconds": 105}, events)
+        self.assertIn({"event": "playing", "chunk": 0, "seconds": 105.35}, events)
         self.assertEqual(events[-1], {"event": "played", "chunk": 0})
 
     def test_truncated_wav_does_not_announce_its_header_length(self):
@@ -376,6 +423,275 @@ class HelperBugTests(unittest.TestCase):
             for parts in ([], ["only one"], ["a", 2], ["a", "x" * 700]):
                 with self.subTest(parts=parts), self.assertRaises(SystemExit) as status:
                     helper.say(parts)
+                self.assertEqual(status.exception.code, 1)
+        synth.assert_not_called()
+
+    def test_live_stream_reads_late_sentence_while_first_is_playing(self):
+        first = "First sentence."
+        second = (
+            "Second sentence includes enough words to make more than one chunk. " * 8
+        )
+        second = second.strip()
+        heard_first = threading.Event()
+        started_second = threading.Event()
+        phases = []
+
+        class Pipe:
+            def __init__(self):
+                self.frames = iter([first, second])
+
+            def readline(self, limit):
+                if limit < len(second):
+                    raise AssertionError("fixture phrase exceeds the reader's limit")
+                line = next(self.frames, None)
+                if line == second and not heard_first.wait(2):
+                    raise AssertionError(
+                        "a live frame was needed before audio could start"
+                    )
+                return json.dumps(line) + "\n" if line is not None else ""
+
+        limits = helper.speech_limits("heart")
+
+        def synth(text, voice_id):
+            phases.append(("synth", text))
+            if text == helper.chunks(second, limit=limits["limit"])[0]:
+                started_second.set()
+            return wav_result()
+
+        def fake_play(path, _seconds, **_options):
+            phases.append(("play", path.name))
+            if path.name.endswith("-0.wav"):
+                heard_first.set()
+                self.assertTrue(
+                    started_second.wait(2),
+                    "next phrase begins synthesis before this playback can end",
+                )
+                phases.append(("play_end", path.name))
+            return True
+
+        out = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["voice_helper.py", "say", "--stdin-stream"]),
+            patch.object(sys, "stdin", Pipe()),
+            patch.object(helper.host_platform, "is_windows", return_value=False),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", side_effect=synth),
+            patch.object(helper, "play", side_effect=fake_play),
+            redirect_stdout(out),
+        ):
+            with self.assertRaises(SystemExit) as status:
+                helper.main()
+        self.assertEqual(status.exception.code, 0)
+        self.assertEqual(
+            [text for action, text in phases if action == "synth"],
+            [first, *helper.chunks(second, limit=limits["limit"])],
+        )
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        progress = [
+            (event["event"], event.get("chunk", event.get("part")))
+            for event in events
+            if event.get("event") in ("played", "phrasePlayed")
+        ]
+        second_chunks = helper.chunks(second, limit=limits["limit"])
+        expected_progress = [("played", 0), ("phrasePlayed", 0)]
+        expected_progress += [
+            ("played", 1 + index) for index in range(len(second_chunks))
+        ]
+        expected_progress.append(("phrasePlayed", 1))
+        self.assertEqual(progress, expected_progress)
+        self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_live_stream_stop_drops_prepared_audio_and_does_not_credit_it(self):
+        prefetch = threading.Event()
+
+        def synth(text, voice_id):
+            if text == "Do not play.":
+                prefetch.set()
+            return wav_result()
+
+        def play(_path, _seconds, **_options):
+            self.assertTrue(prefetch.wait(2))
+            helper.request_stop()
+            return False
+
+        out = io.StringIO()
+        with (
+            patch.object(helper, "_current", None),
+            patch.object(helper, "_stop_requested", False),
+            patch.object(helper.host_platform, "is_windows", return_value=False),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", side_effect=synth),
+            patch.object(helper, "play", side_effect=play) as player,
+            redirect_stdout(out),
+        ):
+            result = helper.say(
+                None, live_stream=io.StringIO('"First sentence."\n"Do not play."\n')
+            )
+        self.assertTrue(result["stopped"])
+        self.assertEqual(player.call_count, 1)
+        self.assertNotIn("phrasePlayed", out.getvalue())
+        self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_live_stream_stop_at_native_handoff_never_starts_the_prepared_clip(self):
+        played = []
+        fake_device = SimpleNamespace(
+            SND_FILENAME=1,
+            SND_ASYNC=2,
+            SND_NODEFAULT=4,
+            SND_PURGE=8,
+            PlaySound=lambda path, _flags: (
+                played.append(Path(path).name) if path else None
+            ),
+        )
+        wav_seconds = helper.audio_backend._wav_seconds
+
+        def before_device_start(value):
+            if isinstance(value, str) and value.endswith("-1.wav"):
+                # The second WAV is prepared and `playing` was already
+                # announced, but the real backend hasn't started it yet.
+                helper.request_stop()
+            return wav_seconds(value)
+
+        out = io.StringIO()
+        with (
+            patch.dict(sys.modules, {"winsound": fake_device}),
+            patch.object(helper, "_current", None),
+            patch.object(helper, "_stop_requested", False),
+            patch.object(helper.host_platform, "is_windows", return_value=False),
+            patch.object(helper.audio_backend, "native_playback", return_value=True),
+            patch.object(
+                helper.audio_backend, "_wav_seconds", side_effect=before_device_start
+            ),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", return_value=wav_result()),
+            redirect_stdout(out),
+        ):
+            result = helper.say(
+                None, live_stream=io.StringIO('"First sentence."\n"Never play."\n')
+            )
+        self.assertTrue(result["stopped"])
+        self.assertEqual(len(played), 1)
+        self.assertTrue(played[0].endswith("-0.wav"))
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(
+            [e["chunk"] for e in events if e.get("event") == "playing"], [0, 1]
+        )
+        self.assertEqual(
+            [e["part"] for e in events if e.get("event") == "phrasePlayed"], [0]
+        )
+        self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_live_stream_external_player_cannot_read_the_phrase_pipe_or_start_after_stop(
+        self,
+    ):
+        def player_argv(path, **_kwargs):
+            if path.name.endswith("-1.wav"):
+                helper.request_stop()
+            return ["fixture-player", str(path)]
+
+        out = io.StringIO()
+        with (
+            patch.object(helper, "_current", None),
+            patch.object(helper, "_stop_requested", False),
+            patch.object(helper.host_platform, "is_windows", return_value=False),
+            patch.object(helper.audio_backend, "PLATFORM", helper.audio_backend.LINUX),
+            patch.object(helper.audio_backend, "native_playback", return_value=False),
+            patch.object(
+                helper.audio_backend, "playback_command", side_effect=player_argv
+            ),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak", return_value=wav_result()),
+            patch.object(helper.subprocess, "Popen") as start,
+            redirect_stdout(out),
+        ):
+            start.return_value.communicate.return_value = ("", "")
+            start.return_value.returncode = 0
+            result = helper.say(
+                None, live_stream=io.StringIO('"First sentence."\n"Never play."\n')
+            )
+        self.assertTrue(result["stopped"])
+        self.assertEqual(start.call_count, 1)
+        self.assertEqual(start.call_args.kwargs["stdin"], helper.subprocess.DEVNULL)
+        self.assertTrue(start.call_args.args[0][-1].endswith("-0.wav"))
+        self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_live_stream_direct_windows_external_player_requires_containment_before_spawn(
+        self,
+    ):
+        for contained in (False, True):
+            out = io.StringIO()
+            order = []
+
+            def contain():
+                order.append("contain")
+                return contained
+
+            def start_player(*_args, **_kwargs):
+                order.append("start")
+                return SimpleNamespace(communicate=lambda **_kw: ("", ""), returncode=0)
+
+            # Model Desktop starting the stack Python directly. The interpreter
+            # check does not launch anything, so `say` itself must guard the
+            # external player's spawn. Neither the socket nor sound is real.
+            with (
+                self.subTest(contained=contained),
+                patch.object(sys, "argv", ["voice_helper.py", "say", "--stdin-stream"]),
+                patch.object(sys, "stdin", io.StringIO('"First sentence."\n')),
+                patch.object(helper, "stack_interpreter", return_value=None),
+                patch.object(
+                    helper, "requested_provider", return_value=helper.CPU_PROVIDER
+                ),
+                patch.object(helper.host_platform, "is_windows", return_value=True),
+                patch.object(
+                    helper.audio_backend, "PLATFORM", helper.audio_backend.WINDOWS
+                ),
+                patch.object(
+                    helper.audio_backend, "native_playback", return_value=False
+                ),
+                patch.object(
+                    helper.audio_backend,
+                    "playback_command",
+                    return_value=["fixture-player"],
+                ),
+                patch.object(helper, "contain_this_process", side_effect=contain),
+                patch.object(helper.subprocess, "Popen", side_effect=start_player),
+                patch.object(helper, "scratch_dir", return_value=self.root),
+                patch.object(helper, "warm_speak", return_value=wav_result()),
+                patch.object(helper, "_StopChannel"),
+                patch.object(helper, "log_event"),
+                redirect_stdout(out),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                # A real stop channel publishes a string, not a mock object.
+                helper._StopChannel.return_value.endpoint = "fixture"
+                helper.reexec_into_stack("say")
+                helper.main()
+            self.assertEqual(order, ["contain", "start"] if contained else ["contain"])
+            self.assertEqual(raised.exception.code, 0 if contained else 1)
+            if not contained:
+                self.assertIn(helper.PLAYBACK_NOT_BOUND, out.getvalue())
+            self.assertEqual(list(self.root.glob("*.wav")), [])
+
+    def test_live_stream_rejects_partial_or_unbounded_frames_before_synthesis(self):
+        with (
+            patch.object(helper.host_platform, "is_windows", return_value=False),
+            patch.object(helper, "scratch_dir", return_value=self.root),
+            patch.object(helper, "warm_speak") as synth,
+            patch.object(helper, "log_event"),
+            redirect_stdout(io.StringIO()),
+        ):
+            for frame in (
+                '"unfinished"',
+                "[1]\n",
+                '""\n',
+                json.dumps("x" * 6001) + "\n",
+                " " * 48001,
+            ):
+                with (
+                    self.subTest(length=len(frame)),
+                    self.assertRaises(SystemExit) as status,
+                ):
+                    helper.say(None, live_stream=io.StringIO(frame))
                 self.assertEqual(status.exception.code, 1)
         synth.assert_not_called()
 

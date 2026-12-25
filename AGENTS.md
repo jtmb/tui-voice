@@ -1,6 +1,24 @@
 # AGENTS.md
 
-Guidance for agents working in `~/repos/tui-voice`.
+> **Current Desktop contract (owner corrections, 2026-12-18/19).** Read
+> [`rules.md`](rules.md) and [`docs/VOICE-PWA.md`](docs/VOICE-PWA.md) first.
+> Scope is Desktop only: mobile, iPhone installation, phone pairing and
+> tunnel rollout are cancelled. `tui-voice-gui` drives the existing
+> OpenCode Desktop chat through `gui/` (plugin window), `src/` (native
+> conversation/channel) and `rust/` (embedded web UI, playback, capture).
+> In Desktop there is no Voice side panel and no row of controls below the
+> composer. While Live is on, the only Voice surface over the chat is the
+> animated orb above the composer; it becomes a compact always-on-top
+> pop-out with Return, microphone and reply controls when Desktop loses
+> focus. Keep the microphone inside the composer, never show the blue
+> waveform at the same time as Send or Stop, keep manual dictation
+> draft-only, and never start capture or preview from Settings without
+> explicit action. Sections below that describe the older footer strip,
+> side panel or `~/repos/tui-voice` standalone checkout are historical;
+> `rules.md` and the owner's card comments win where they conflict.
+
+Guidance for agents working in this plugin (`plugins/tui-voice-gui` in
+`veyra-core`; the original standalone repository was `~/repos/tui-voice`).
 
 ## Mandatory owner rules
 
@@ -10,8 +28,10 @@ instructions.
 
 In particular:
 
-- The voice button stays in the **bottom footer**. Do not move it to the composer,
-  a dialog, or a floating overlay.
+- The Desktop builder tools are `npm run check` (Node, Python speech stack,
+  Rust/WASM) and `tools/artifact_env.py` for isolated storage. The footer
+  strip below belongs to the TUI only; Desktop uses the composer mic and
+  the Live-only orb/pop-out described above.
 - Dictation **types into the message box** and never sends automatically. The
   only exception is Live Conversation, and only while it is explicitly On (see
   `rules.md`).

@@ -1,5 +1,31 @@
 # Generated output and storage setup
 
+## Rust admission
+
+The release wrapper is `tools/build_voice.py`. Invoke it with the detected
+Python under `tools/artifact_env.py --rust --reserve-bytes N --` and the
+same interpreter with `-B`. It expects a reviewed `rust/Cargo.lock`,
+Rust 1.100.1 with the WASM target, Trunk 0.22.2 and provisioned offline
+dependencies, wasm-bindgen CLI matching the lockfile (0.2.130) and
+Binaryen wasm-opt (134.a). The guard prepends the accounted Cargo bin
+directory only in build children. It checks formatting, Clippy and tests before building the
+bridge and relative-URL web bundle. Each output directory contains
+`release.json` with the base revision, working-tree flag and file hashes.
+Do not publish a modified-tree build as a clean revision. Failed staging
+is removed; remove successful test builds after recording their evidence.
+
+Run `tools/artifact_env.py --rust --report --reserve-bytes N` with the
+detected Python before provisioning, where N is the full estimated peak,
+not just the final executable. Use `--rust --reserve-bytes N -- ...` for
+the build. This additionally requires 50 GB free on the checkout volume
+and 50 GB remaining on the output volume after the planned peak, and
+rejects a component charge over 50 GB. The monorepo-wide scratch accounting
+still applies independently; neither check substitutes for the other.
+Cargo home, rustup home, target and web staging/distribution paths are
+inside the existing accounted run. Cargo is offline. Pass the resolved
+distribution directory explicitly to Trunk. Never fall back to an
+unaccounted default target or remove another session's data on refusal.
+
 ## Owner-authorized roots
 
 - Source: this checkout; no extra checkout or dependency copy.
@@ -57,23 +83,22 @@ not create directories or launch a child.
 | Output | Destination under the run root / behavior |
 | --- | --- |
 | Python temporary files / Windows child TEMP and TMP | `tmp/`; `WSLENV` path translation |
+| Full native server test only | A unique `v…` directory directly below the inventoried project root, deleted on exit. The normal nested run path exceeds the Windows local socket limit after the test adds its shard and terminal directories. |
 | Bytecode | imports disabled with `PYTHONDONTWRITEBYTECODE=1`; explicit `py_compile` uses `cache/pycache/` |
 | Ruff, uv, pip, npm caches | dedicated `cache/` children; package managers offline, no downloads |
 | npm cache / logs | uppercase `NPM_CONFIG_CACHE=cache/npm`, `NPM_CONFIG_LOGS_DIR=logs/npm`; conflicting lowercase aliases removed |
 | Build-only Windows AppData | `APPDATA=build-appdata/roaming`, `LOCALAPPDATA=build-appdata/local`; user/runtime AppData unchanged |
 | pytest temp / cache, coverage | `tmp/pytest-PID`, `cache/pytest`, `test-output/.coverage` |
 | Helper and future plugin logs | `state/tui-voice/` via `TUI_VOICE_LOG_DIR` / `XDG_STATE_HOME` |
-| Compiler/build output | `build/` via `TUI_VOICE_BUILD_DIR`; the GUI Vite config reads it directly. For other tools, pass their explicit output flag. |
-| Test reports | `test-output/` via `TUI_VOICE_TEST_OUTPUT_DIR`; the Voice GUI harness uses a unique `GUI_HARNESS_EVIDENCE_DIR` there |
+| Compiler/build output | `build/` via `TUI_VOICE_BUILD_DIR`; pass each tool its explicit output flag. |
+| Test reports | `test-output/` via `TUI_VOICE_TEST_OUTPUT_DIR`; `GUI_HARNESS_EVIDENCE_DIR` reserves a unique evidence folder there |
 
 `WSLENV` includes `/p` conversion for `TUI_VOICE_BUILD_DIR`, `TEMP`, `TMP`,
 `APPDATA`, `LOCALAPPDATA`, `NPM_CONFIG_CACHE` and `NPM_CONFIG_LOGS_DIR`, so Windows build children receive
 `H:\...` paths. Unrelated `WSLENV` entries and model/runtime/socket settings are
 preserved. Native Windows sets paths directly and leaves `WSLENV` unchanged.
 The native child is launched with no console window; its output is streamed
-back and its exit code is preserved. Tests aimed at the tracked Desktop
-bundle should unset `TUI_VOICE_BUILD_DIR` only for that test child so an
-older H build cannot replace the input under test. Do not use the build-only AppData environment to migrate/start the
+back and its exit code is preserved. Do not use the build-only AppData environment to migrate/start the
 user's normal OpenCode or voice runtime.
 
 For example, a future esbuild invocation must use an already installed executable
@@ -103,7 +128,7 @@ No raw transcript or model is copied into memory.
   inspect `/proc/469/fd` (`sd-pam`). Do not retry the same failed cleanup through
   another tool, identity or alias. The exact paths are recorded in the handoff.
 - The staged AMD installer/recovery records are counted as generated output but
-  are not installed, revalidated, moved or deleted. James declined the driver
+  are not installed, revalidated, moved or deleted. owner-name declined the driver
   installation; disposition of the package is a separate coordinator decision.
 - Shared `.cache/uv` attribution is unresolved, so its **entire** measured size
   is charged as a conservative guard; no new shared-cache exemption is claimed.

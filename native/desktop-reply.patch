@@ -1,0 +1,42 @@
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/menus.rs b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/menus.rs
+index adf1d98d..7901f50d 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/menus.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/bridge/commands/menus.rs
+@@ -98,8 +98,18 @@ pub struct MessageMenuItem {
+     pub enabled: bool,
+ }
+ 
+-fn message_ctx_data(session: &str, message_id: &str, role: &str, text: &str) -> Data {
++fn message_ctx_data(app: &App, session: &str, message_id: &str, role: &str, text: &str) -> Data {
++    // A timeline turn can group several assistant messages. Check this
++    // exact message against the live transcript at both menu open and pick.
++    let settled = role == "assistant" && app.transcripts.get(session).is_some_and(|t|
++        t.messages.iter().any(|m| matches!(m, opencode_kit::model::Message::Assistant(a)
++            if a.id == message_id && a.completed.is_some()
++                && a.parts.iter().filter_map(|p| match p {
++                    opencode_kit::model::Part::Text { text } if !text.is_blank() => Some(text.with_str(|s| s.trim().to_owned())),
++                    _ => None,
++                }).collect::<Vec<_>>().join("\n\n") == text)));
+     map([
++        ("replyState", Data::String(if settled { "settled" } else { "unavailable" }.to_owned())),
+         ("sessionId", Data::String(session.to_owned())),
+         ("messageId", Data::String(message_id.to_owned())),
+         ("role", Data::String(role.to_owned())),
+@@ -109,7 +119,7 @@ fn message_ctx_data(session: &str, message_id: &str, role: &str, text: &str) ->
+ 
+ /// Plugin `session.message` menu items offered for `(session, message_id, role, text)`.
+ pub fn message_menu_items(app: &App, session: &str, message_id: &str, role: &str, text: &str) -> Vec<MessageMenuItem> {
+-    let args = [Data::String(message_id.to_owned()), message_ctx_data(session, message_id, role, text)];
++    let args = [Data::String(message_id.to_owned()), message_ctx_data(app, session, message_id, role, text)];
+     let mut out = Vec::new();
+     for (i, p) in app.plugins.listed() {
+         let entries: Vec<_> = p
+@@ -205,7 +215,7 @@ pub fn run_message_menu_item(
+         app,
+         i,
+         &f,
+-        &[Data::String(message_id.to_owned()), message_ctx_data(session, message_id, role, text)],
++        &[Data::String(message_id.to_owned()), message_ctx_data(app, session, message_id, role, text)],
+         tx,
+     );
+     true

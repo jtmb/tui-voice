@@ -1,5 +1,6 @@
 """Windows dictation stop channel; POSIX keeps its SIGUSR1 path."""
 
+import io
 import json
 import os
 from pathlib import Path
@@ -55,6 +56,60 @@ class StartingEventTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 helper._dictate(emit=events.append, control=None)
         self.assertEqual(events[0], {"event": "starting"})
+
+
+class LevelEventTests(unittest.TestCase):
+    """The Desktop orb needs loudness; every other caller keeps its stream."""
+
+    def levels(self, **options):
+        class Loader:
+            def __init__(self, emit):
+                pass
+
+            def ensure(self):
+                return False
+
+        class Recorder:
+            pid = 0
+            returncode = 0
+
+            def __init__(self):
+                loud = b"\x00\x40" * (helper.FRAME_BYTES // 2)
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO(loud)
+                self.stderr = io.BytesIO()
+
+            def poll(self):
+                return 0
+
+            def wait(self, timeout=None):
+                return 0
+
+        events = []
+        with (
+            patch.object(helper, "ModelLoader", Loader),
+            patch.object(helper, "choose_mic", return_value=("synthetic", None)),
+            patch.object(helper, "ffmpeg", return_value="ffmpeg"),
+            patch.object(helper.audio_backend, "capture_args", return_value=[]),
+            patch.object(helper, "warm_transcribe", return_value=None),
+            patch.object(helper, "cold_voice") as voice,
+            patch.object(helper, "start_recorder", return_value=(Recorder(), True)),
+        ):
+            voice.return_value.transcribe.return_value = {"text": "words"}
+            result = helper._dictate(emit=events.append, **options)
+        self.assertEqual(result["text"], "words")
+        return [e["value"] for e in events if e["event"] == "level"]
+
+    def test_levels_are_reported_ten_times_a_second_only_on_request(self):
+        self.assertEqual(self.levels(), [])
+        self.assertEqual(self.levels(levels=True), [0.5] * 10)
+
+    def test_the_command_line_offers_levels_for_both_modes(self):
+        for command in ("dictate", "listen"):
+            self.assertFalse(helper.build_parser().parse_args([command]).levels)
+            self.assertTrue(
+                helper.build_parser().parse_args([command, "--levels"]).levels
+            )
 
 
 class ChannelFactoryTests(unittest.TestCase):

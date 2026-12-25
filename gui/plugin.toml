@@ -1,0 +1,7 @@
+id = "tui-voice"
+name = "Voice"
+version = "0.1.0"
+contract = "1.21"
+description = "Use local speech in the current chat."
+entry = "init.js"
+capabilities = ["embeds", "network", "server-write", "windows"]

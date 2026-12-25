@@ -1,0 +1,149 @@
+{
+  "notes": {
+    "desktop-live-conversation": {
+      "fingerprint": "800ac7f121191cb4ceb0c46709d49e1ff89b3105a00b2f625c8857775ac09ab0",
+      "outcome": "updated",
+      "proposal_sha256": "7cfc8976f4f95aea1073a461c6fb66dffff3e582f13d25701027eb475d72f97b",
+      "recorded": "2026-12-15T02:23:30+00:00"
+    },
+    "desktop-live-pinned-chat": {
+      "fingerprint": "e9a504a35282fea574f58cec897f0749e488480097fc03cae5efb48cfc36ce16",
+      "outcome": "updated",
+      "proposal_sha256": "89e5b8d51bed4c045ee68636b1d7c2c1749abd78ba1cd8d373e535121f8e6451",
+      "recorded": "2026-12-17T20:53:51+00:00"
+    },
+    "desktop-live-preview-uses-quiet-cuts": {
+      "fingerprint": "0c6e4fe78b4abbdd68d699fd2cfcbe2e0884796f14b51ec3cfa5216c8e5385c8",
+      "outcome": "updated",
+      "proposal_sha256": "89e5b8d51bed4c045ee68636b1d7c2c1749abd78ba1cd8d373e535121f8e6451",
+      "recorded": "2026-12-17T20:53:51+00:00"
+    },
+    "desktop-live-speech-lookahead": {
+      "fingerprint": "37d056b6dbec6b05608928249df951add352ca2c99086d26f7c98fd54d1f6c02",
+      "outcome": "updated",
+      "proposal_sha256": "89e5b8d51bed4c045ee68636b1d7c2c1749abd78ba1cd8d373e535121f8e6451",
+      "recorded": "2026-12-17T20:53:52+00:00"
+    },
+    "desktop-live-uses-native-queue": {
+      "fingerprint": "595a71f85965c7e7eae8952b0ed5771dbed7af809853f72529f2989838b70771",
+      "outcome": "updated",
+      "proposal_sha256": "f167546285a7f4cbaa6f96ee2a62908d5ce275de1f85d7247ee1de6fc39334d6",
+      "recorded": "2026-12-15T02:23:31+00:00"
+    },
+    "desktop-live-uses-native-steer": {
+      "fingerprint": "5f8ec4cba57efcb5c80bf63818676c1495caf52cc26e876d60df0e06e0cf0231",
+      "outcome": "updated",
+      "proposal_sha256": "89e5b8d51bed4c045ee68636b1d7c2c1749abd78ba1cd8d373e535121f8e6451",
+      "recorded": "2026-12-17T20:53:53+00:00"
+    },
+    "desktop-main-stale-after-install": {
+      "fingerprint": "824d29f459b3826a9f8c3c6749a0cc36f6b93cb46e987f1c659e395f0fcb5b7c",
+      "outcome": "updated",
+      "proposal_sha256": "dfdb212c7055e091e797d2688ccfc6aae9f1f0502a95bed723472a78ddf01cfd",
+      "recorded": "2026-12-17T21:10:32+00:00"
+    },
+    "desktop-read-last-reply-shortcut-default": {
+      "fingerprint": "79dbf9bf254aa7a1dabdcf1b2880f9cd675e21499e10503318429e2a67cea36d",
+      "outcome": "updated",
+      "proposal_sha256": "22b9a8ffbb36ce4b0593e3fc55e2c3ec9dd6c967226cd19cd473397051540537",
+      "recorded": "2026-12-17T21:16:00+00:00"
+    },
+    "desktop-stop-can-resume-pending-steers": {
+      "fingerprint": "99667d28ea8ea1548e13e74dd5016dc802806770fbc1cb21f1dac2a8f7f08317",
+      "outcome": "updated",
+      "proposal_sha256": "6eeecc79125345126d2be629b7ff263ac8b0de500fab3db9a23b44a8be34ed22",
+      "recorded": "2026-12-17T23:09:25+00:00"
+    },
+    "desktop-window-build-contract": {
+      "fingerprint": "e6fe2ee4e46e18fae1fac2e02f326ddc80deeb8d048f1ab09198bb4f7e90bf3f",
+      "outcome": "updated",
+      "proposal_sha256": "63dc9d9ab0887d96718ba5b0bec76a2e4ca972be68aadd30b1949a1903d96481",
+      "recorded": "2026-12-17T23:09:27+00:00"
+    },
+    "keybind-shared-contract": {
+      "fingerprint": "46d9bdd03885fda2cfe6541c89a9cda15912961a6431fc582b2923086f149579",
+      "outcome": "updated",
+      "proposal_sha256": "d27e10c8b4a7963adf1fbc95518f3b5c08e776d17d0d6f9e6855aea302321574",
+      "recorded": "2026-12-17T21:11:27+00:00"
+    },
+    "live-barge-in-queues-words": {
+      "fingerprint": "dbadc32dc890ed7405c996c44443fbd176fd39bf641cfe2f3886e0e34242f787",
+      "outcome": "updated",
+      "proposal_sha256": "d27e10c8b4a7963adf1fbc95518f3b5c08e776d17d0d6f9e6855aea302321574",
+      "recorded": "2026-12-17T21:11:27+00:00"
+    },
+    "live-never-interrupts-the-chat": {
+      "fingerprint": "b705546ad76f50b10a2a3b1ac3ec697c7587693118952fbb3eeee03c4c3a25e7",
+      "outcome": "updated",
+      "proposal_sha256": "d27e10c8b4a7963adf1fbc95518f3b5c08e776d17d0d6f9e6855aea302321574",
+      "recorded": "2026-12-17T21:11:28+00:00"
+    },
+    "live-speech-latency": {
+      "fingerprint": "2f47f97e8c15f9d359f66d64c6f69235593b181b4e35b3207585554a5a578f95",
+      "outcome": "updated",
+      "proposal_sha256": "098a0ee732206464a17f2a7b87365875e8e667ef67ac4bf474c6b9988d8ab07a",
+      "recorded": "2026-12-17T21:13:12+00:00"
+    },
+    "live-speech-model": {
+      "fingerprint": "f0ea418935872035e30e337c3636e0ae36a5ced8cd62ea7351bf16f39cc5289f",
+      "outcome": "updated",
+      "proposal_sha256": "d27e10c8b4a7963adf1fbc95518f3b5c08e776d17d0d6f9e6855aea302321574",
+      "recorded": "2026-12-17T21:11:29+00:00"
+    },
+    "live-words-on-screen": {
+      "fingerprint": "d7e075c26842ac20933c146180ac993e7b3ac7e77834ca06aaa4d2e914ede3f5",
+      "outcome": "updated",
+      "proposal_sha256": "098a0ee732206464a17f2a7b87365875e8e667ef67ac4bf474c6b9988d8ab07a",
+      "recorded": "2026-12-17T21:13:12+00:00"
+    },
+    "natural-read-aloud": {
+      "fingerprint": "11b17c33fd4e5b3590310b3f2411f178a61dd148ce0ef73ea287835ea8c60830",
+      "outcome": "updated",
+      "proposal_sha256": "098a0ee732206464a17f2a7b87365875e8e667ef67ac4bf474c6b9988d8ab07a",
+      "recorded": "2026-12-17T21:13:26+00:00"
+    },
+    "portable-stack": {
+      "fingerprint": "445eee01558f16545289b6ade5105c5f57ef8bfec2239dab810ee9a388611328",
+      "outcome": "updated",
+      "proposal_sha256": "098a0ee732206464a17f2a7b87365875e8e667ef67ac4bf474c6b9988d8ab07a",
+      "recorded": "2026-12-17T21:13:14+00:00"
+    },
+    "read-aloud-persistence": {
+      "fingerprint": "5c16b509966e8684471adae5d4a5076c4934b3c043d7a8918b6ec52e5afc3c60",
+      "outcome": "updated",
+      "proposal_sha256": "098a0ee732206464a17f2a7b87365875e8e667ef67ac4bf474c6b9988d8ab07a",
+      "recorded": "2026-12-17T21:13:15+00:00"
+    },
+    "say-launcher-race": {
+      "fingerprint": "e0aeb97892239eee02f804a7fc9a00b1c3f7fd23e8499d3e7ea9fe59a2fba507",
+      "outcome": "updated",
+      "proposal_sha256": "5faae989325e18333c2a4b43210f65248864811797472c9dda3b25c2a79c27e5",
+      "recorded": "2026-12-17T21:14:38+00:00"
+    },
+    "spoken-tail-and-mic-mute": {
+      "fingerprint": "8f6216acb62771dc5e206a04c0515b22799e414841c4010bc56c5362adff6035",
+      "outcome": "updated",
+      "proposal_sha256": "5faae989325e18333c2a4b43210f65248864811797472c9dda3b25c2a79c27e5",
+      "recorded": "2026-12-17T21:14:38+00:00"
+    },
+    "storage-output-routing": {
+      "fingerprint": "b3e15fc565c2a3d9c8d14c376d698ef22f2d62f3322e44b26d6a9d2308184e0f",
+      "outcome": "updated",
+      "proposal_sha256": "5faae989325e18333c2a4b43210f65248864811797472c9dda3b25c2a79c27e5",
+      "recorded": "2026-12-17T21:14:39+00:00"
+    },
+    "voice-footer-panel": {
+      "fingerprint": "b428ef196b01a5419fd4debd0c0eba2ba67afdd29d05a9aa2725be0c21688f4c",
+      "outcome": "needs-review",
+      "proposal_sha256": null,
+      "recorded": "2026-12-22T04:38:06+00:00"
+    },
+    "windows-dictation-stop-acknowledgment": {
+      "fingerprint": "830e8781c2f061984c67bb61acfb710d4549e2a3b35b25894814085a16f6d33e",
+      "outcome": "updated",
+      "proposal_sha256": "5faae989325e18333c2a4b43210f65248864811797472c9dda3b25c2a79c27e5",
+      "recorded": "2026-12-17T21:14:40+00:00"
+    }
+  },
+  "version": 1
+}

@@ -34,7 +34,7 @@ import {
   voiceAction,
 } from "../src/keybinds.ts"
 
-const guiSource = readFileSync(new URL("../src/gui_renderer.tsx", import.meta.url), "utf8")
+const guiSource = readFileSync(new URL("../gui/init.js", import.meta.url), "utf8")
 const tuiSource = readFileSync(new URL("../tui.tsx", import.meta.url), "utf8")
 const keybindSource = readFileSync(new URL("../src/keybinds.ts", import.meta.url), "utf8")
 
@@ -60,22 +60,17 @@ test("defaults match the command ids and binds registered today", () => {
   ])
   // Desktop Live (owner decision 2026-12-04) is a rebindable voice action on both surfaces.
   assert.match(guiSource,
-    /id: "live",\s+title: "Voice: start or stop Live conversation",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "live", keybindRulesPlatform\(\)\) \?\? undefined/)
+    /ctx\.AddCommand\(\{ id: "live", title: "Toggle Live conversation", bind: "ctrl\+alt\+l", run: toggleLive \}\)/)
   assert.match(tuiSource, /id: "tui\.voice\.live",[\s\S]*?bind: liveBinds\[0\] \?\? false/)
   assert.match(tuiSource, /tuiCommandBindPair\(voiceKeybinds\(\), "live"\)/)
 
-  // Desktop reads the exact command registration, not a copied guess. Each
-  // bind comes from the shared store through the UI mapping helper, so a saved
-  // chord re-runs the Command getter.
+  // Desktop 2.6 registers fixed native commands for the same actions.
   assert.match(guiSource,
-    /id: "dictate",\s+title: "Voice: start or stop dictation",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "dictate", keybindRulesPlatform\(\)\) \?\? undefined/)
+    /ctx\.AddCommand\(\{ id: "dictate", title: "Toggle dictation", bind: "ctrl\+alt\+v", run: toggle \}\)/)
   assert.match(guiSource,
-    /id: "read-last",\s+title: "Voice: read the last reply aloud",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "read-last", keybindRulesPlatform\(\)\) \?\? undefined/)
+    /ctx\.AddCommand\(\{ id: "sound", title: "Toggle read-aloud", bind: "ctrl\+alt\+m", run: sound \}\)/)
   assert.match(guiSource,
-    /id: "read-aloud",\s+title: "Voice: toggle reading replies aloud",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "read-aloud", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource,
-    /id: "voices",\s+title: "Voice: local voices and cloned voices",[\s\S]*?bind: desktopCommandBind\(keybinds\(\), "voices", keybindRulesPlatform\(\)\) \?\? undefined/)
-  assert.match(guiSource, /capturing\(\)\) return false/)
+    /ctx\.AddCommand\(\{ id: "settings", title: "Voice settings", bind: "ctrl\+alt\+s"/)
 
   // TUI reads the same ids, including the two-id toggle and read-aloud pair.
   // The pair helper keeps the primary and legacy alternate in one plan.

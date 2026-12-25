@@ -1,0 +1,117 @@
+{
+  "notes": {
+    "config-bom-fallback": {
+      "archive": "docs/memory/archive/config-bom-fallback.md",
+      "at": "2026-12-17T21:05:31+00:00",
+      "note_sha256": "73fef538f318a9640278ca26282fdd44621ba2469913b445bf19d354121dbb24",
+      "origin": "observed-result",
+      "reason": "Defect post-mortem: the utf-8-sig fix and its regression test are current in voice_config.py and tests/test_voice_config.py; the note keeps only the episode.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:31+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "desktop-live-uses-native-queue": {
+      "archive": "docs/memory/archive/desktop-live-uses-native-queue.md",
+      "at": "2026-12-17T21:05:33+00:00",
+      "note_sha256": "8b7e2aa806948ca96d258e805aaee6548d285b2a2c8ca36f067228713ee909a7",
+      "origin": "observed-result",
+      "reason": "Superseded decision: Desktop send timing now uses steer (desktop-live-uses-native-steer); the note itself says the queue baseline is history only.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:33+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "live-conversation-pr7": {
+      "archive": "docs/memory/archive/live-conversation-pr7.md",
+      "at": "2026-12-17T21:04:37+00:00",
+      "note_sha256": "8c79acaefddc53cae90bad972392626f3f2e8ffba966096d69fa0d165d6b2608",
+      "origin": "observed-result",
+      "reason": "Policy restated from rules.md and covered by desktop-live-conversation and desktop-live-pinned-chat; PR head/base identifiers are history.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:04:37+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; policy still active but recorded in rules.md and the two Desktop Live notes"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "live-recorder-before-speech-model": {
+      "archive": "docs/memory/archive/live-recorder-before-speech-model.md",
+      "at": "2026-12-17T21:05:32+00:00",
+      "note_sha256": "d05e7c694ad58ea3fb9197a1bc8f2ed28ed8bb3571e5450af7931a04a42edcdd",
+      "origin": "observed-result",
+      "reason": "Two fixed defects with regression tests in current code; the durable rules are in voice_helper.py, live_conversation.py and the GUI tests.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:32+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "live-speech-gate-calibration": {
+      "archive": "docs/memory/archive/live-speech-gate-calibration.md",
+      "at": "2026-12-17T21:05:33+00:00",
+      "note_sha256": "29779bc06c27ec33976cafda72104ff8a2fb7926254fbcb1f17aa77d7f5dfef1",
+      "origin": "observed-result",
+      "reason": "Reviewer-rounds narrative; the resulting owner choice is recorded in live-speech-model and the calibration constants are in live_conversation.py.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:33+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "readme-media": {
+      "archive": "docs/memory/archive/readme-media.md",
+      "at": "2026-12-17T21:05:34+00:00",
+      "note_sha256": "1a5680dceb651e8ad83b80111b165880888606ddaeb73bc13077a7005ebbcaf9",
+      "origin": "observed-result",
+      "reason": "README media provenance that changes on every recapture; the assets and README record the current state and the plugin-readme workflow owns recapture rules.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:34+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "repository-guide": {
+      "archive": "docs/memory/archive/repository-guide.md",
+      "at": "2026-12-17T21:05:35+00:00",
+      "note_sha256": "25a38a90841fb4c44ce8f2c2a88ffed6d74379ebf0e823681bf5365852f93072",
+      "origin": "observed-result",
+      "reason": "Orientation only; AGENTS.md, README.md and INSTALL.md already carry the entry points and authority.",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T21:05:35+00:00",
+        "reference": "Owner instruction 2026-12-17: lean current memory; reviewed note content and current sources"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "voice-preview-fixture": {
+      "archive": "docs/memory/archive/voice-preview-fixture.md",
+      "at": "2026-12-18T23:31:55+00:00",
+      "note_sha256": "62ee5ab1a34a7954eee2c372051c0bb5c03afcb99251a080d2505487f733085f",
+      "origin": "unknown",
+      "reason": "Visible Settings capture driver tools/desktop_capture.ps1 is retired under the owner's minimized test instance rule and now directs to capture_minimized.ps1 on an already minimized isolated window, so this pin-the-window fixture note no longer describes an allowed workflow.",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-18T23:31:55+00:00",
+        "reference": null
+      },
+      "scope": "repo",
+      "state": "archived"
+    }
+  },
+  "version": 1
+}

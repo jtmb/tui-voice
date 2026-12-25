@@ -177,8 +177,30 @@ function messageFor(error: unknown): string {
       : "OpenCode could not complete the live response."
 }
 
+/**
+ * Owner decisions 2026-12-07: while Live is on, the agent answers in speakable
+ * sentences, and nothing extra appears in the chat. The note is one keyed
+ * session instruction, put when Live starts and removed when it stops, so
+ * spoken words are sent unchanged and no message carries an attachment.
+ */
+export const LIVE_SPOKEN_STYLE = "Live voice conversation is on: your replies are read aloud by a local voice. " +
+  "Answer the way you would say it out loud: open with one short, direct sentence, then a few " +
+  "natural, complete sentences with a warm, expressive tone. Use punctuation the way speech " +
+  "sounds, including questions and exclamations where they are genuine. Avoid headings, " +
+  "tables, bullet lists, code blocks, file paths and long identifiers unless asked for them; " +
+  "describe them briefly instead. Keep it short unless asked for detail. This note is removed " +
+  "when Live is turned off."
+
+export const LIVE_SPOKEN_STYLE_KEY = "tui-voice-live-reply-style"
+
 export function createOpenCodeLiveAdapter(context: any, options: {
+  /** Native hosts without a synchronous execution store must refresh before dispatch. */
+  beforeDispatch?: () => Promise<void>
   allowPrivateNetwork?: boolean
+  /** Desktop steers at the next safe model step. Terminal Live keeps the queue. */
+  delivery?: "queue" | "steer"
+  /** Live may start in a chat that is working. Its state must still be readable. */
+  startWhileBusy?: boolean
   /**
    * True when the OpenCode server that runs this chat is not on this machine.
    * Its model endpoint is then resolved on that server, so even a loopback
@@ -217,7 +239,7 @@ export function createOpenCodeLiveAdapter(context: any, options: {
   }
 
   function assertIdle(sessionID: string) {
-    if (status(sessionID) === "running") {
+    if (status(sessionID) === "running" && !options.startWhileBusy) {
       fail("session-busy", "Wait for the current OpenCode response to finish before starting Live conversation.")
     }
   }
@@ -232,6 +254,23 @@ export function createOpenCodeLiveAdapter(context: any, options: {
     }
   }
 
+  /**
+   * Step timings of the turn being sent, written to the window's console
+   * (Desktop's renderer.log) when the checks are slow or fail, so a turn
+   * Live gives up on can be explained from the owner's own logs. Words and
+   * IDs are never logged; only step names and milliseconds.
+   */
+  let trace: {start: number; steps: [string, number][]} | null = null
+  const mark = (step: string) => { if (trace) trace.steps.push([step, Math.round(Date.now() - trace.start)]) }
+  function report(outcome: string) {
+    const current = trace
+    trace = null
+    if (!current) return
+    const total = Math.round(Date.now() - current.start)
+    if (outcome === "sent" && total < 1500) return
+    try { (globalThis as any).console?.warn?.("tui-voice live preflight", JSON.stringify({outcome, total, steps: current.steps})) } catch {}
+  }
+
   async function inspect(sessionID: string, signal?: AbortSignal) {
     abortIfNeeded(signal)
     assertCurrent(sessionID)
@@ -242,6 +281,7 @@ export function createOpenCodeLiveAdapter(context: any, options: {
       fail("unsupported-host", "Live conversation requires OpenCode v2 prompt, model and provider APIs.")
     }
     const result = await context.client.session.get({sessionID}, {signal})
+    mark("session.get")
     abortIfNeeded(signal)
     assertCurrent(sessionID, model)
     // Current clients return SessionInfo directly. Some earlier v2 builds wrap it.
@@ -252,8 +292,8 @@ export function createOpenCodeLiveAdapter(context: any, options: {
     const location = {directory: session.location.directory}
     if (options.requireCommittedModel?.()) assertCommittedDestination(session, sessionID, model, location.directory)
     const [providerResult, modelsResult] = await Promise.all([
-      context.client.provider.get({providerID: model.providerID, location}, {signal}),
-      context.client.model.list({location}, {signal}),
+      context.client.provider.get({providerID: model.providerID, location}, {signal}).finally(() => mark("provider.get")),
+      context.client.model.list({location}, {signal}).finally(() => mark("model.list")),
     ])
     abortIfNeeded(signal)
     assertCurrent(sessionID, model)
@@ -295,9 +335,24 @@ export function createOpenCodeLiveAdapter(context: any, options: {
   } = {}) {
     const value = text.trim()
     if (!value) fail("empty-turn", "There is no recognized speech to send.")
+    trace = {start: Date.now(), steps: []}
+    try {
+      const sent = await sendTurn(expected, value, request)
+      report("sent")
+      return sent
+    } catch (error) {
+      report(request.signal?.aborted ? "aborted" : String((error as any)?.code ?? "error"))
+      throw error
+    }
+  }
+
+  async function sendTurn(expected: LiveSessionSnapshot, value: string, request: {
+    signal?: AbortSignal; id?: string; early?: {park: boolean; onDispatch(): void}
+  }) {
     abortIfNeeded(request.signal)
     assertCurrent(expected.sessionID, expected.model)
     const checked = await inspect(expected.sessionID, request.signal)
+    mark("checked")
     if (!sameModel(expected.model, checked.snapshot.model)
         || expected.cloud !== checked.snapshot.cloud
         || expected.baseURL !== checked.snapshot.baseURL
@@ -312,6 +367,7 @@ export function createOpenCodeLiveAdapter(context: any, options: {
       // again immediately before submitting, without changing it. A model
       // event can also abort the run while this read is in flight.
       const latest = await context.client.session.get({sessionID: expected.sessionID}, {signal: request.signal})
+      mark("session.recheck")
       abortIfNeeded(request.signal)
       assertCurrent(expected.sessionID, expected.model)
       assertCommittedDestination(latest?.data ?? latest, expected.sessionID, expected.model, expected.location.directory)
@@ -346,23 +402,26 @@ export function createOpenCodeLiveAdapter(context: any, options: {
     assertCurrent(expected.sessionID, expected.model)
     if (request.early && options.admissionTransport?.() === false)
       fail("session-unavailable", "Live could not verify its original chat. Unsent words stay in that chat's draft.")
+    if (options.beforeDispatch) {
+      await options.beforeDispatch()
+      abortIfNeeded(request.signal)
+      assertCurrent(expected.sessionID, expected.model)
+    }
     // Off aborts preflight, not the admission request. Once on the wire it may
     // succeed anyway, so keep accepting its receipt and reconcile by exact ID.
     let admitted: any
-    // A spoken turn is never a steer: a steer lands at the next model call,
-    // mid-reply, and a client's idea of "idle" can be stale by the time the
-    // server reads the request. `queue` starts a new turn at the next idle
-    // boundary (immediately on an idle chat) and otherwise waits its turn.
     try {
+      mark("dispatch")
       request.early?.onDispatch()
       admitted = await context.client.session.prompt({
         sessionID: expected.sessionID,
         ...(request.id ? {id: request.id} : {}),
         text: value,
-        delivery: "queue",
+        delivery: options.delivery ?? "queue",
         // A turn captured behind running work is admitted now, never a wake
         // after the old execution (possibly a Stop) wins the network race.
-        // The host drains its normal queue at the between-turn boundary.
+        // The active runner can accept a steer at its next safe step without
+        // a wake. An idle turn can still start work normally.
         resume: !request.early || (!request.early.park && busy(expected.sessionID) === false),
       })
     } catch (error) {
@@ -547,5 +606,19 @@ export function createOpenCodeLiveAdapter(context: any, options: {
     return close
   }
 
-  return {currentSession, snapshot, prompt, subscribe, busy, isPending, readAdmission, cancelPending}
+  /**
+   * Put or remove Live's reply-style note in this chat's session instructions.
+   * False when the host has no instruction API: Live then runs without it.
+   */
+  async function spokenStyle(sessionID: string, on: boolean, request: {signal?: AbortSignal} = {}) {
+    const client = context.client
+    const entry = client?.session?.instructions?.entry ?? client?.experimental?.session?.instructions?.entry
+    if (typeof entry?.put !== "function" || typeof entry?.remove !== "function") return false
+    const options = request.signal ? {signal: request.signal} : undefined
+    if (on) await entry.put({sessionID, key: LIVE_SPOKEN_STYLE_KEY, value: LIVE_SPOKEN_STYLE}, options)
+    else await entry.remove({sessionID, key: LIVE_SPOKEN_STYLE_KEY}, options)
+    return true
+  }
+
+  return {currentSession, snapshot, prompt, subscribe, busy, isPending, readAdmission, cancelPending, spokenStyle}
 }

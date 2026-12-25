@@ -268,6 +268,14 @@ async function acquireLockAsync(file: string): Promise<LockAcquisition> {
     try {
       attempt = tryAcquireLock(file)
     } catch (error) {
+      // Windows can deny exclusive creation while another process's
+      // deletion is pending. Never reclaim on EPERM or hide lasting denial.
+      const cause = error as NodeJS.ErrnoException
+      if (process.platform === "win32" && cause?.code === "EPERM" &&
+          cause.syscall === "open" && cause.path === file + LOCK_SUFFIX && Date.now() < deadline) {
+        await new Promise<void>(resolve => setTimeout(resolve, LOCK_RETRY_MS))
+        continue
+      }
       // A real filesystem error is not contention.
       return {kind: "io", detail: String((error as Error)?.message ?? error)}
     }

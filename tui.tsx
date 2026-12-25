@@ -16,6 +16,13 @@ import { killTree } from "./src/helper_control"
 import { cancelDictationTurn, stopVoiceHelper } from "./src/voice_control"
 import { liveCloudWarning, liveDestinationDetail, liveDestinationLabel, type LiveDestination } from "./src/live_destination"
 import { liveToggleAction } from "./src/live_toggle"
+import { unloadVoiceModels } from "./src/voice_unload"
+import {
+  DEFAULT_VOICE_IDLE_MINUTES,
+  VOICE_IDLE_CHOICES,
+  nextVoiceIdle,
+  voiceIdleLabel,
+} from "./src/voice_idle"
 import { SETTINGS_TABS, stepTab, tabOf, type SettingsTabId } from "./src/settings_tabs"
 import {
   KEYBIND_RESTART_LIMITATION,
@@ -166,13 +173,12 @@ type Settings = {
 }
 
 // How long the loaded voice models may sit unused before they are unloaded to
-// free memory. 0 = keep them loaded. They reload on the next use, and dictation
-// says so while that happens.
-const IDLE_CHOICES = [0, 1, 5, 10, 30, 60]
-const DEFAULT_IDLE_MINUTES = 30
+// free memory. 0 = Off (never auto-unload). They reload on the next use, and
+// dictation says so while that happens.
+const IDLE_CHOICES = VOICE_IDLE_CHOICES
+const DEFAULT_IDLE_MINUTES = DEFAULT_VOICE_IDLE_MINUTES
 const idleMinutes = () => Number(settings.idleMinutes ?? DEFAULT_IDLE_MINUTES)
-const idleLabel = (minutes: number) =>
-  minutes === 0 ? "Never" : minutes === 60 ? "1 hour" : `${minutes} min`
+const idleLabel = voiceIdleLabel
 
 class VoiceCancelled extends Error {
   constructor() {
@@ -289,12 +295,6 @@ function phaseLabel() {
   return phase() === "idle" ? "Voice" : phase() === "transcribing" ? "Transcribing"
     : phase() === "thinking" ? "Thinking" : phase() === "speaking" ? "Speaking"
     : phase() === "error" ? "Try again" : "Listening"
-}
-
-function phaseColor() {
-  return phase() === "listening" ? "#f4b65f" : phase() === "speaking" ? "#8ee0c8"
-    : phase() === "transcribing" || phase() === "thinking" ? "#99e7ff"
-    : phase() === "error" ? "#fa9e95" : "#3ca9e8"
 }
 
 function toast(context: any, message: string, variant: "info" | "success" | "warning" | "error" = "info",
@@ -1333,10 +1333,7 @@ let idleApplyTimer: ReturnType<typeof setTimeout> | undefined
 
 // Save the choice, then tell any running workers (debounced while cycling).
 function chooseIdle(context: any, direction: number) {
-  const current = idleMinutes()
-  let index = IDLE_CHOICES.indexOf(current)
-  if (index < 0) index = IDLE_CHOICES.indexOf(DEFAULT_IDLE_MINUTES)
-  const next = IDLE_CHOICES[(index + direction + IDLE_CHOICES.length) % IDLE_CHOICES.length]
+  const next = nextVoiceIdle(idleMinutes(), direction)
   void saveSetting("idleMinutes", next).then(() => {
     if (idleApplyTimer) clearTimeout(idleApplyTimer)
     idleApplyTimer = setTimeout(async () => {
@@ -1351,6 +1348,20 @@ function chooseIdle(context: any, direction: number) {
       }
     }, 500)
   })
+}
+
+async function unloadIdleModels(context: any) {
+  const outcome = await unloadVoiceModels({
+    live: liveEnabled() || livePreparing(),
+    dictating: active(),
+    speaking: !!speechChild,
+    stop: () => helperPayload(["warm", "--stop"], 30000),
+  })
+  if (outcome.kind === "refused") toast(context, outcome.message, "warning")
+  else if (outcome.kind === "error") {
+    logError("unload voice models", new Error(outcome.message))
+    toast(context, outcome.message, "warning", 5000)
+  } else toast(context, outcome.message, "success")
 }
 
 function VoiceSettings(props: {onClose: () => void}) {
@@ -1536,7 +1547,7 @@ function VoiceSettings(props: {onClose: () => void}) {
           speakReply(context, voiceSample(validVoice(settings.voice)))
         },
       },
-      {kind: "section", tab: tabOf("tui", "mic"), title: "MICROPHONE"},
+      {kind: "section", tab: tabOf("tui", "mic"), title: "Microphone"},
       {
         kind: "item", tab: tabOf("tui", "mic"), id: "mic", label: "Input",
         description: "Automatic chooses the real input before virtual devices. Enter opens the full list.",
@@ -1587,15 +1598,21 @@ function VoiceSettings(props: {onClose: () => void}) {
         value: () => `${settings.liveSilence ?? 0.8} s`,
         adjust: direction => cycleNumber("liveSilence", LIVE_SILENCE_CHOICES, 0.8, direction),
       },
-      {kind: "section", tab: tabOf("tui", "idle"), title: "MEMORY"},
+      {kind: "section", tab: tabOf("tui", "idle"), title: "Memory"},
       {
         kind: "item", tab: tabOf("tui", "idle"), id: "idle", label: "Unload voice models when idle",
-        description: "Frees memory after this long without dictation or read-aloud. Models reload on the next use and dictation tells you while it loads. Never keeps them loaded.",
+        description: "Frees memory after this long without dictation or read-aloud. Models reload on the next use and dictation tells you while it loads. Off keeps them loaded.",
         value: () => idleLabel(idleMinutes()),
         adjust: direction => chooseIdle(context, direction),
         activate: () => chooseIdle(context, 1),
       },
-      {kind: "section", tab: tabOf("tui", "reset"), title: "BEHAVIOR"},
+      {
+        kind: "item", tab: tabOf("tui", "unload"), id: "unload", label: "Unload voice models now",
+        description: "Frees memory immediately. Models reload on the next use. End Live, stop dictation or stop read-aloud first.",
+        value: () => "Unload",
+        activate: () => { void unloadIdleModels(context) },
+      },
+      {kind: "section", tab: tabOf("tui", "reset"), title: "Behavior"},
       {
         kind: "item", tab: tabOf("tui", "reset"), id: "reset", label: "Reset to defaults",
         description: "Manual on/off recording, -35 dB speech threshold, +6 dB gain, automatic microphone, models unload after 30 min idle.",
@@ -1613,7 +1630,7 @@ function VoiceSettings(props: {onClose: () => void}) {
           if (!ok) toast(context, READ_ALOUD_PERSIST_FAILURE, "error")
         }) },
       },
-      {kind: "section", tab: tabOf("tui", "keybind-dictate"), title: "KEYBINDS"},
+      {kind: "section", tab: tabOf("tui", "keybind-dictate"), title: "Keybinds"},
       {
         kind: "item", tab: tabOf("tui", "keybind-dictate"), id: "keybind-dictate",
         label: "Dictate into message",
@@ -1806,7 +1823,7 @@ function openSettings(context: any) {
   ))
 }
 
-function VoiceButton(props: {sessionID?: string; panel: any}) {
+function VoiceButton(props: {sessionID?: string; panel: any; theme: any}) {
   let lastAction = 0
   let downAt = 0
   let lastUp = 0
@@ -1836,12 +1853,12 @@ function VoiceButton(props: {sessionID?: string; panel: any}) {
     }
   })
   const indicator = () =>
-    liveEnabled() && phase() === "listening" ? {glyph: "◉", color: "#8ee0c8"}
-      : liveEnabled() && phase() === "speaking" ? {glyph: "▶", color: "#8ee0c8"}
-      : phase() === "listening" ? {glyph: "●", color: "#f4b65f"}
-      : phase() === "transcribing" || phase() === "thinking" ? {glyph: "◐", color: "#99e7ff"}
-      : phase() === "error" ? {glyph: "✕", color: "#fa9e95"}
-      : {glyph: "○", color: "#3ca9e8"}
+    liveEnabled() && phase() === "listening" ? {glyph: "◉", color: props.theme.text.feedback.success.base}
+      : liveEnabled() && phase() === "speaking" ? {glyph: "▶", color: props.theme.text.feedback.success.base}
+      : phase() === "listening" ? {glyph: "●", color: props.theme.text.feedback.warning.base}
+      : phase() === "transcribing" || phase() === "thinking" ? {glyph: "◐", color: props.theme.text.feedback.info.base}
+      : phase() === "error" ? {glyph: "✕", color: props.theme.text.feedback.error.base}
+      : {glyph: "○", color: props.theme.text.muted}
   return (
     <box flexDirection="row" backgroundColor={props.panel}
       onMouseDown={down} onMouseUp={up}>
@@ -2057,7 +2074,7 @@ export default Plugin.define({
           <box flexDirection="row" height={1} ref={setMarker}>
             <text fg={panel}>▐</text>
             <box flexDirection="row" height={1} backgroundColor={panel}>
-              <VoiceButton sessionID={input.sessionID} panel={panel} />
+              <VoiceButton sessionID={input.sessionID} panel={panel} theme={theme} />
               <text> </text>
               <text fg={theme.background?.raised?.base}>│</text>
               <MuteButton panel={panel} theme={theme} />

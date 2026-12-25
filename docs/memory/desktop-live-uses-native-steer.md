@@ -1,0 +1,13 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"desktop-live-uses-native-steer","title":"Live sends turns as Steer","tags":["voice","desktop","live-conversation","steer","decision"],"kind":"decision","updated":"2026-12-23","verified":"2026-12-23","sources":["rules.md","opencode_live.ts","src/native_live_ctx.ts","tests/desktop_plugin.test.mjs","tests/desktop_channel.test.mjs"],"claims":[{"id":"desktop-live-steer-delivery","type":"decision","scope":"Desktop Live delivery mode for normally finalized turns only","evidence":["rules.md","opencode_live.ts","src/native_live_ctx.ts","tests/desktop_plugin.test.mjs"]}],"origin":"user-instruction"}
+---
+
+# Desktop Live sends finalized turns as native Steer
+
+The owner changed Desktop Live from ordinary queued follow-ups to automatic **Steer**. After a normal pause, submit the finished turn directly with `delivery: "steer"` and its own immutable message ID; the active runner reads it at its next safe model step. It must not call Stop, interrupt a tool, send a preliminary queue item, swap the user's model, or submit interim preview words.
+
+The host's durable inbox is separate from its visible ordinary queue: the Desktop queue shows only `queue` items, so a steer can wait for a safe step without becoming a queued message. Voice never requests a wake while the chat works or its state is unreadable. Tested fix of 2026-12-23, not an owner instruction: a turn that the reply succeeded without reading is sent once more with the same ID and a wake, so it is not left lying; after a Stop it never is (see voice-live-in-a-working-chat). A turn verified idle may start work normally. Off can withdraw only a confirmed pending ID on the original connection, and an uncertain result is never resent.
+
+On 2026-12-06, told that [Desktop Stop can separately resume a pending steer](desktop-stop-can-resume-pending-steers.md), the owner chose **Install native Steer**. Keep OpenCode's ordinary Stop behavior. Do not claim pending Voice steers are immune from Stop's resume action, alter Stop, or add a follow-up interrupt. Only the former Desktop delivery choice is superseded: Terminal Live still holds words until the reply ends, starting Live stays explicit, speech processing stays local, manual dictation never sends, and speaking only stops playback.
+
+Host references: the OpenCode V2 [session contract](https://github.com/anomalyco/opencode/blob/4e517ca4987fd57daffef1b47dd16c31c165b114/specs/v2/session.md) and [Desktop queue filter](https://github.com/anomalyco/opencode/blob/4e517ca4987fd57daffef1b47dd16c31c165b114/packages/app/src/session/composer/queue.ts#L48-L52).

@@ -1,0 +1,11 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"voice-reply-menu","title":"Validate the public turn","kind":"tested-lesson","updated":"2026-12-19","verified":"2026-12-19","tags":["voice","desktop"],"sources":["gui/init.js","native/desktop-reply.patch","tests/desktop_overlay.test.mjs","docs/DESKTOP-CONTROLS.md","docs/planning/evidence/rust-pwa/reply-locality.log","docs/planning/evidence/rust-pwa/history-loading-before.log","docs/planning/evidence/rust-pwa/history-loading.log"],"claims":[{"id":"voice-reply-menu","type":"tested-lesson","status":"active","evidence":["gui/init.js","native/desktop-reply.patch","tests/desktop_overlay.test.mjs","docs/DESKTOP-CONTROLS.md","docs/planning/evidence/rust-pwa/reply-locality.log"]},{"id":"voice-history-unavailable","type":"tested-lesson","status":"active","evidence":["gui/init.js","tests/desktop_overlay.test.mjs","docs/planning/evidence/rust-pwa/history-loading-before.log","docs/planning/evidence/rust-pwa/history-loading.log"]}]}
+---
+
+# Validate the current public turn before acting on a Desktop reply
+
+A message menu may outlive a tab or transcript. Revalidate the routed local session, role, completion, message ID and exact text before copying, speaking or rating. Save only the scoped ID and rating, never the reply. The synthetic clipboard test exercises refusal, stale selection, reversible marks and local reading.
+
+Desktop 2.6.4 Timeline.Turns merges multiple assistant steps and gives the group the first message ID. An individual menu must not act on the whole group. The host extension validates only the chosen message against settled public text at open and selection. Without the extension require an exact timeline match. The built-in streaming story is not a local server; never relax the production locality check to make a snapshot show actions.
+
+A simulated unavailable Timeline.Turns result threw on list.length during setup, before Voice subscribed to updates. Guard both timeline reads. A missing or throwing read cannot validate a fallback menu action and is not an empty turn list. Let the next event or retained-tab refresh retry. The synthetic host test covers unavailable, throwing, empty and recovered history.

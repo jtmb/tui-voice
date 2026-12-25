@@ -11,6 +11,7 @@ import glob
 import json
 import os
 from collections import Counter, namedtuple
+from contextlib import nullcontext
 from pathlib import Path
 import re
 import shlex
@@ -646,13 +647,15 @@ def _wav_seconds(value):
     return None
 
 
-def _play_native(value, flags, stopped):
+def _play_native(value, flags, stopped, start_gate=None):
     try:
         import winsound
     except ImportError as error:  # pragma: no cover - only on non-Windows builds
         raise AudioBackendError(f"winsound is unavailable: {error}") from error
     seconds = _wav_seconds(value)
     if seconds is None:
+        if start_gate is not None:
+            raise AudioBackendError("Live playback could not read the WAV duration")
         # Unknown duration: keep the blocking form. It cannot be interrupted,
         # but every reply WAV is a readable PCM file.
         finished = threading.Event()
@@ -680,7 +683,12 @@ def _play_native(value, flags, stopped):
     # blocking fallback above.
     if isinstance(value, (bytes, bytearray)):
         raise AudioBackendError("asynchronous memory playback is not supported")
-    winsound.PlaySound(str(value), flags | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+    with start_gate() if start_gate is not None else nullcontext(True) as allowed:
+        if not allowed:
+            return False
+        winsound.PlaySound(
+            str(value), flags | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+        )
     deadline = time.monotonic() + seconds
     try:
         while time.monotonic() < deadline:
@@ -695,13 +703,13 @@ def _play_native(value, flags, stopped):
             pass
 
 
-def play_native(path, stopped, environ=None):
+def play_native(path, stopped, environ=None, *, start_gate=None):
     """Play one WAV file in-process on Windows; False when `stopped()` cut it short."""
     try:
         import winsound
     except ImportError as error:  # pragma: no cover - only on non-Windows builds
         raise AudioBackendError(f"winsound is unavailable: {error}") from error
-    return _play_native(str(path), winsound.SND_FILENAME, stopped)
+    return _play_native(str(path), winsound.SND_FILENAME, stopped, start_gate)
 
 
 def playback_command(path, environ=None, windows_path=None):

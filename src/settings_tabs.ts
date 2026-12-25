@@ -1,9 +1,10 @@
 /**
  * Tab order and reachability for voice settings.
  *
- * The Desktop Settings page (`src/voice_library.tsx`) and the TUI dialog (`tui.tsx`
- * `VoiceSettings`) render the same sections in the same order. Keeping the
- * list and the step logic here means the order, the wraparound and the
+ * The TUI dialog (`tui.tsx` `VoiceSettings`) renders these tabs in this order.
+ * Desktop 2.6 uses native titled sections in `gui/init.js`; the control map
+ * below still names each legacy Desktop control's tab for the tests. Keeping
+ * the list and the step logic here means the order, the wraparound and the
  * "every setting still has a home" contract can be tested without a renderer.
  */
 
@@ -90,7 +91,7 @@ export const SETTINGS_CONTROLS = {
   },
   tui: {
     voices: ["voice", "testSpeech"],
-    dictation: ["mic", "threshold", "gain", "test", "idle", "reset"],
+    dictation: ["mic", "threshold", "gain", "test", "idle", "unload", "reset"],
     "read-aloud": ["readAloud"],
     live: ["live", "liveDestination", "liveSilence"],
     keybinds: [

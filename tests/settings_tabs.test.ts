@@ -15,17 +15,19 @@ import {
   tabIndex,
 } from "../src/settings_tabs.ts"
 
-const desktopSource = readFileSync(new URL("../src/voice_library.tsx", import.meta.url), "utf8")
-const guiSource = readFileSync(new URL("../src/gui_renderer.tsx", import.meta.url), "utf8")
+const guiSource = readFileSync(new URL("../gui/init.js", import.meta.url), "utf8")
 const tuiSource = readFileSync(new URL("../tui.tsx", import.meta.url), "utf8")
 
 test("both surfaces share one tab order", () => {
   assert.deepEqual(SETTINGS_TAB_IDS, ["voices", "dictation", "read-aloud", "live", "keybinds"])
   assert.deepEqual(SETTINGS_TABS.map(tab => tab.label), ["Voices", "Dictation", "Read-aloud", "Live", "Keybinds"])
   assert.equal(new Set(SETTINGS_TAB_IDS).size, SETTINGS_TAB_IDS.length)
-  // Both dialogs render this exact list instead of keeping their own copy.
-  assert.match(desktopSource, /<For each=\{SETTINGS_TABS\}>/)
+  // The TUI dialog renders this exact list; Desktop 2.6 uses native titled sections.
   assert.match(tuiSource, /<For each=\{SETTINGS_TABS\}>/)
+  assert.match(guiSource, /ctx\.AddSettingsPage\(\{/)
+  for (const title of ["Read aloud", "Speech models", "Live conversation", "Shortcuts"]) {
+    assert.match(guiSource, new RegExp(`title: "${title}"`), `Desktop 2.6 page lost section: ${title}`)
+  }
 })
 
 test("next and previous wrap around the ends", () => {
@@ -75,21 +77,19 @@ test("every pre-tab Desktop control still has exactly one tab", () => {
       assert.equal(controlTab("desktop", control), tab)
     }
   }
-  // The visible labels for those controls are still in the dialog.
+  // Desktop 2.6 still renders the equivalent native settings controls.
   for (const label of [
-    "Browse voices", "Cloned voices", "Selected voice:", "Stop preview", "Search voices",
-    "Voice language", "Voice type", "Record a new voice", "Recording length",
-    "Import a recording…", "Read replies aloud", "Change voice", "Keybinds",
-    "Live conversation",
+    "Browse voices", "Local clones", "Reading voice", "Read replies aloud",
+    "Speech models", "Unload now", "Live conversation", "Shortcuts",
   ]) {
-    assert.ok(desktopSource.includes(label), `Desktop dialog lost: ${label}`)
+    assert.ok(guiSource.includes(label), `Desktop 2.6 page lost: ${label}`)
   }
 })
 
 test("every pre-tab TUI setting still has exactly one tab", () => {
   const expected = {
     voices: ["voice", "testSpeech"],
-    dictation: ["mic", "threshold", "gain", "test", "idle", "reset"],
+    dictation: ["mic", "threshold", "gain", "test", "idle", "unload", "reset"],
     "read-aloud": ["readAloud"],
     live: ["live", "liveDestination", "liveSilence"],
     keybinds: [
@@ -99,7 +99,7 @@ test("every pre-tab TUI setting still has exactly one tab", () => {
   }
   assert.deepEqual(SETTINGS_CONTROLS.tui, expected)
   const all = SETTINGS_TAB_IDS.flatMap(tab => [...controlsFor("tui", tab)])
-  assert.equal(all.length, 17)
+  assert.equal(all.length, 18)
   assert.equal(new Set(all).size, all.length)
   for (const tab of SETTINGS_TAB_IDS) {
     for (const control of controlsFor("tui", tab)) {
@@ -107,11 +107,13 @@ test("every pre-tab TUI setting still has exactly one tab", () => {
     }
   }
   // Each row is assigned through tabOf(...), so a row cannot fall out of the dialog.
-  for (const control of ["voice", "testSpeech", "mic", "threshold", "gain", "test", "idle", "reset", "readAloud", "live", "liveDestination", "liveSilence",
+  for (const control of ["voice", "testSpeech", "mic", "threshold", "gain", "test", "idle", "unload", "reset", "readAloud", "live", "liveDestination", "liveSilence",
     "keybind-dictate", "keybind-read-last", "keybind-read-aloud", "keybind-voices", "keybinds-notice"]) {
     assert.match(tuiSource, new RegExp(`id: "${control}"`), `TUI dialog lost row: ${control}`)
     assert.match(tuiSource, new RegExp(`tabOf\\("tui", "${control}"\\)`), `TUI row has no tab: ${control}`)
   }
+  assert.match(tuiSource, /const IDLE_CHOICES = VOICE_IDLE_CHOICES/)
+  assert.match(tuiSource, /helperPayload\(\["warm", "--stop"\]/)
   assert.match(tuiSource, /keybindRowsTui\(/)
   assert.match(tuiSource, /keymap\.shortcuts\(/)
   assert.match(tuiSource, /KEYBIND_DIALOG_EFFECTIVE_LABEL/)
@@ -128,12 +130,9 @@ test("the Keybinds tab lists every voice action with its store and host wiring",
   assert.deepEqual(SETTINGS_CONTROLS.desktop.keybinds, expected)
   assert.deepEqual(SETTINGS_CONTROLS.tui.keybinds, expected)
 
-  // Desktop saves through the shared store and reads the host's effective bind.
-  assert.match(desktopSource, /keybindRowsDesktop\(/)
-  assert.match(desktopSource, /ctx\.keybinds\.keybind\(commandId\)/)
-  assert.match(desktopSource, /resolveVoiceBind\(/)
-  assert.match(desktopSource, /KEYBIND_HOST_SETTINGS_NOTICE/)
-  assert.match(desktopSource, /KEYBIND_RESTART_LIMITATION/)
+  // Desktop 2.6 lists the native shortcuts through the host Command service.
+  assert.match(guiSource, /title: "Shortcuts"/)
+  assert.match(guiSource, /ctx\.services\.Commands\.Keybind\("tui-voice\." \+ key\)/)
   // TUI rows read the same stored binds and the host keymap shortcuts.
   assert.match(tuiSource, /keybindRowsTui\(\{/)
   assert.match(tuiSource, /tuiCommandBindPair\(voiceKeybinds\(\), "dictate"\)/)
@@ -159,25 +158,13 @@ test("moving controls into tabs did not rename a store key", () => {
     liveSilence: "liveSilence",
   })
   // The writers the controls use are unchanged in both surfaces.
-  assert.match(guiSource, /prefs\.value, voice: id/)
-  assert.match(guiSource, /readAloud: plan\.to/)
-  assert.match(guiSource, /planReadAloudWrite\(/)
+  assert.match(guiSource, /Store\.Value\("readAloud", false\)/)
+  assert.match(guiSource, /Store\.Value\("voice", "heart"\)/)
+  assert.match(guiSource, /enabled\.Set\(on\)/)
+  assert.match(guiSource, /voice\.Set\(/)
   assert.match(tuiSource, /saveSetting\("readAloud"/)
   assert.match(tuiSource, /planReadAloudWrite\(/)
   assert.match(tuiSource, /saveSetting\("voice"/)
   assert.match(tuiSource, /cycleNumber\("threshold"/)
   assert.match(tuiSource, /cycleNumber\("gain"/)
-})
-
-test("the composer pill rows: dictation first, then Live (2026-12-04), then the existing rows unchanged", () => {
-  const start = guiSource.indexOf("rows: [")
-  const end = guiSource.indexOf("],", start)
-  assert.ok(start >= 0 && end > start)
-  const rows = guiSource.slice(start, end)
-  const ids = [...rows.matchAll(/id: "([^"]+)"/g)].map(match => match[1])
-  assert.deepEqual(ids, ["dictate", "live", "live-mute", "read", "auto", "settings"])
-  assert.match(rows, /label: "Voice settings"/)
-  // The Live mute row exists only while Live is on, and never writes read-aloud.
-  assert.match(rows, /\.\.\.\(live \? \[\{\s+id: "live-mute"/)
-  assert.match(rows, /run: \(\) => setLiveMuted\(!liveMuted\(\)\)/)
 })

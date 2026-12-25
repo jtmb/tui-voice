@@ -1,0 +1,85 @@
+diff --git a/packages/server/src/handlers/server.ts b/packages/server/src/handlers/server.ts
+--- a/packages/server/src/handlers/server.ts
++++ b/packages/server/src/handlers/server.ts
+@@ -11,3 +11,4 @@
+ import { RemoteAccess } from "../remote-access"
++import * as Voice from "../voice-host"
+ 
+ export const ServerHandler = HttpApiBuilder.group(Api, "server.server", (handlers) =>
+@@ -54,3 +55,4 @@
+           }
++          yield* Voice.paired(request)
+           return { token }
+         }),
+diff --git a/packages/server/src/process.ts b/packages/server/src/process.ts
+--- a/packages/server/src/process.ts
++++ b/packages/server/src/process.ts
+@@ -31,3 +31,4 @@
+ import type { ServerOptions } from "./options"
++import * as Voice from "./voice-host"
+ 
+ export interface Lifecycle<E = never, R = never> {
+@@ -59,3 +60,4 @@
+   remoteURLs?: () => ReadonlyArray<string>,
++  voiceFactory?: (denied: () => Promise<string | undefined>) => Voice.Host,
+ ) {
+   const password = options.password
+@@ -79,3 +81,4 @@
+   const machinesFlag = yield* Ref.make(Effect.succeed(false))
++  let voice: Voice.Host | undefined
+   const app = dispatch(
+     password,
+@@ -87,3 +90,4 @@
+     Global.Path.tmp,
++    () => voice,
+   )
+   // Request fibers may continue inbound trace context, but must not inherit the server startup parent.
+@@ -146,3 +150,11 @@
+     yield* Ref.set(machinesFlag, yield* machinesEnabled.pipe(Effect.provide(context)))
++    const factory = voiceFactory ?? Voice.installed(boundAddress, password)
++    if (factory) {
++      const denied = yield* RemoteAccess.make.pipe(Effect.provide(context))
++      const host = factory(() => Effect.runPromise(denied))
++      yield* Scope.addFinalizer(applicationScope, Effect.promise(() => host.dispose()))
++      voice = host
++    }
++
+     yield* Ref.set(application, Option.some(Context.get(context, HttpRouter.HttpRouter).asHttpEffect()))
+     yield* status.ready
+@@ -218,3 +229,4 @@
+   tmp: string,
++  currentVoice: () => Voice.Host | undefined,
+ ): App {
+   const auth = ServerAuth.Config.of({ password: Option.some(password), username: "opencode" })
+@@ -225,3 +237,12 @@
+     const ready = state.type === "ready" && Option.isSome(app)
++    const voice = ready ? currentVoice() : undefined
++    if (voice?.desktop && request.url === "/api/voice-desktop" && request.method === "POST") {
++      if (request.headers.origin !== undefined || request.headers["sec-fetch-site"] !== undefined ||
++          !(yield* authorizedRequest(request, auth)) || (yield* Voice.pairedRequest(request, auth)))
++        return HttpServerResponse.empty({ status: 403 })
++      return yield* Voice.serve(voice, request, true)
++    }
++    if (voice && url?.pathname.startsWith("/api/voice/") && request.url.startsWith("/api/voice/"))
++      return yield* Voice.serve(voice, request)
+     if (request.method === "GET" && url?.pathname === "/api/info" && !ready) {
+       if (!(yield* authorizedRequest(request, auth))) return unauthorizedResponse(request)
+@@ -249,3 +264,4 @@
+-    if (ready) return yield* app.value
++    if (ready) return yield* (voice && url && (isPairingConnectURL(url) || request.method === "POST")
++      ? Effect.provideService(app.value, Voice.Current, voice) : app.value)
+     return unavailable(state)
+   })
+diff --git a/packages/server/src/handlers/location.ts b/packages/server/src/handlers/location.ts
+--- a/packages/server/src/handlers/location.ts
++++ b/packages/server/src/handlers/location.ts
+@@ -11,3 +11,4 @@
+ import { Api } from "../api"
++import * as Voice from "../voice-host"
+ import { locationErrors, requestRef } from "../location"
+ 
+@@ -28,3 +29,4 @@
+       .handle("location.reload", () =>
+         locations.reload.pipe(
++          Voice.duringReload,
+           Effect.withSpan("LocationServiceMap.reload"),

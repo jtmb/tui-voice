@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, renameSync, rmSync, statSync } from "node:f
 
 /**
  * Size-based rotation for the plugin's own logs. The rotation shape is the one proven in
- * `plugins/goal-auto-resume/src/rotation.ts`: rename the active file to `.1`, shift older
+ * `plugins/opencode-goal-enhancements/src/rotation.ts`: rename the active file to `.1`, shift older
  * backups down, remove only the oldest whole file, never truncate a line. This is copied,
  * not imported: the voice plugin must work without any other plugin installed, and its
  * Python writers use the matching `log_rotation.py` helper.
