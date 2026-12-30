@@ -95,7 +95,13 @@ export function nativeLive(call: NativeCall) {
     let controller: LiveConversationController | undefined
     // One serial controller per binding. End aborts capture, not reconciliation.
     let minted: string | undefined
-    let admitted: string | undefined
+    // Every acknowledged Live turn stays owned until it is reconciled: in a working chat several can wait at once,
+    // and End must withdraw each of them, not only the latest (card my41zycr-cx-olykqd). Bounded, oldest first.
+    const admitted = new Set<string>()
+    const own = (id: string) => {
+      admitted.add(id)
+      for (const old of admitted) { if (admitted.size <= 64) break; admitted.delete(old) }
+    }
     async function pending(id: string, signal: AbortSignal) {
       const response = await call(path + "/inbox", signal)
       if (!response.ok) return undefined
@@ -145,12 +151,12 @@ export function nativeLive(call: NativeCall) {
       attach(value) { controller = value },
       newInboxID() { return minted = liveMessageID() },
       async isPending(id) {
-        if (id !== admitted) return undefined
+        if (!admitted.has(id)) return undefined
         return pending(id, AbortSignal.timeout(3000)).catch(() => undefined)
       },
       async cancelPending(id, signal) {
-        if (id !== admitted) return "unknown"
-        admitted = undefined
+        if (!admitted.has(id)) return "unknown"
+        admitted.delete(id)
         const deadline = AbortSignal.timeout(5000)
         const cleanup = signal ? AbortSignal.any([signal, deadline]) : deadline
         try {
@@ -171,7 +177,7 @@ export function nativeLive(call: NativeCall) {
         if (options?.id !== undefined && id !== minted) throw Error("Unowned Live turn")
         minted = undefined
         const receipt = await adapter.prompt(pin, text, {id, signal:lifetime})
-        admitted = receipt.id
+        own(receipt.id)
         void follow(receipt.id).catch(() => {
           if (!lifetime.aborted) controller?.executionEnded({outcome:"failed"})
         })

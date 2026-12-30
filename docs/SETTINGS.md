@@ -91,7 +91,7 @@ both workers only when no Live session, dictation, reply or preview is active.
 Both surfaces use the same local helper and load no cloud speech model.
 The stock 2.6.5 page keeps long-running model data in this single page and
 does not require the companion composer patch; see
-[Desktop 2.6.5 plugin installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
+[Desktop 2.6.5 plugin installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app).
 
 ## Tuning missing words
 

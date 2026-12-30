@@ -13,11 +13,10 @@ show an earlier Desktop layout; the legacy Desktop 2.5 bundle
 OpenCode Desktop 2.6.5 loads this plugin as a Psychoscript GUI through its
 server half (`src/index.ts`, RPC `tui-voice.desktop`): **Settings → Voice**,
 commands and shortcuts, message-menu actions and the Live overlay work
-without a native server patch. See [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
-The inline composer microphone/waveform controls and composer-anchored
-layout come from the [companion host patch](docs/NATIVE-INSTALL.md);
-the stock app uses shortcuts and Settings instead
-([how to add the buttons](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows)). The
+without a native server patch. See [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app).
+From Desktop 2.6.6 on, the microphone and Live buttons stand
+[inside the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box),
+with nothing else to install. The
 [native 2.6 development build](docs/VOICE-PWA.md) remains documented
 for isolated source installs; the ordinary speech installer does not
 replace Desktop.
@@ -59,12 +58,15 @@ Settings are global and persist under the `tui-voice` key.
 
 ### Buttons in the message box
 
-Voice's own Desktop build (Windows) puts the microphone and the blue Live
-button in the message box. They show a spinner while Voice opens, writes or ends, movement while it listens, thinks
-or speaks, and a reaction to the pointer and the keyboard.
-[How to get this build](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+On OpenCode Desktop 2.6.6 or newer, Voice puts a microphone and a blue Live
+button in the message box. The microphone types what
+you say into the box; the blue button starts and ends a spoken conversation.
+The blue button shares its place with Send and Stop: it shows while the box is empty and
+the agent is idle. Both show a spinner while Voice opens, writes or ends, and the blue bars move during a call.
+If Settings says "Updates unavailable" after an older Voice setup, see
+[going back to the stock app](docs/NATIVE-INSTALL.md#updates-unavailable-going-back-from-the-voice-build-windows).
 
-<p align="center"><img src="assets/readme/message-box-buttons.png" width="800" alt="A made-up chat in a test window: Starting Live with a spinner above the Goal tab, and in the message box the microphone beside the blue button, which shows a spinner and the words Cancel Live"></p>
+<p align="center"><img src="assets/readme/message-box-buttons.png" width="800" alt="A new chat in a test window with made-up data: the message box with the model picker on the left and, on the right, Voice's microphone and its round blue Live button in the place of Send"></p>
 
 ### Earlier Desktop voice pill
 
@@ -177,11 +179,8 @@ verification, are in the [setup guide](setup.md).
 into the draft, `Ctrl+Alt+L` to start or end Live, `Ctrl+Alt+M` to
 toggle reply sound, and `Ctrl+Alt+S` or **Settings → Voice** for local
 voices, saved clones, idle unload and **Unload now**. Only Live can send
-finished speech. The small cloud and status appear during Live. The
-inline microphone/waveform buttons in the composer and the
-composer-anchored Live layout require the companion Desktop host patch
-used by the development build; a stock build has the commands, menus,
-overlay contribution and Settings page without those inline controls.
+finished speech. The small cloud and status appear during Live. From
+2.6.6 on the microphone and the blue button in the message box do the same.
 Physical microphone and speaker checks remain unclaimed.
 
 **Native Desktop 2.6 development build (isolated source install):** use the microphone or
@@ -287,9 +286,8 @@ and logs live in the plugin data directory; see
 - **Desktop microphone tuning is limited.** The Desktop 2.6.5 Settings
   page uses the automatic microphone and local defaults; input device,
   speech threshold and input gain are TUI settings.
-- **Stock Desktop 2.6.5 host limits.** The inline composer microphone and
-  waveform buttons and the reserved Live layout need the companion
-  Desktop host patch; a stock 2.6.5 app uses shortcuts, menus and
+- **Stock Desktop host limits.** Desktop 2.6.5 has no buttons in the message
+  box (2.6.6 and newer do); it uses shortcuts, menus and
   Settings. The plugin server context lacks session active/inbox/message
   confirmation, so Live cancellation can warn to check the original chat
   instead of confirming; see [native installation](docs/NATIVE-INSTALL.md).

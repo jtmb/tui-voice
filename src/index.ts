@@ -4,7 +4,7 @@
 import { Plugin } from "@opencode/plugin"
 import { acquireDesktopAuth, releaseDesktopAuth } from "./desktop_auth.ts"
 import { DESKTOP_RPC, desktopRpcHandlers } from "./desktop_rpc.ts"
-import { releaseDesktopRuntime } from "./desktop_runtime.ts"
+import { holdDesktopRuntime } from "./desktop_runtime.ts"
 
 type RpcContext = {
   readonly rpc?: { register?: (definition: unknown, handlers: Record<string, unknown>) => Promise<{ dispose(): Promise<void> }> }
@@ -14,6 +14,8 @@ export default Plugin.define({
   id: "tui-voice",
   async setup(ctx: any) {
     const auth = acquireDesktopAuth()
+    // Closing this location must not stop a dictation another location's window started.
+    const dropRuntime = holdDesktopRuntime()
     const handlers = desktopRpcHandlers({ ctx, auth })
     let registration: { dispose(): Promise<void> } | undefined
     try {
@@ -28,7 +30,7 @@ export default Plugin.define({
     }
     return async () => {
       try { await registration?.dispose() } catch {}
-      await releaseDesktopRuntime()
+      await dropRuntime()
       await releaseDesktopAuth()
     }
   },

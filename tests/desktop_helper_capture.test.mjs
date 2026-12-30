@@ -8,6 +8,7 @@ import {runInNewContext} from "node:vm"
 import {desktopChannel, spokenTail} from "../src/desktop_channel.ts"
 import {nativeDraft} from "../src/native_draft.ts"
 import {LiveAdapterError} from "../opencode_live.ts"
+import {boxLabel, boxPhase, pressBox} from "./message_box.mjs"
 
 // OpenCode Desktop 2.6 draws the Voice page on about:blank, which has no
 // microphone. These tests press the real buttons with a page that never
@@ -88,9 +89,10 @@ async function setup(t, {embeds="silent", helper=true, live=true, statusAfter=0,
   await wait(20)
   s.host=host; s.Changed=Changed; s.Message=Message
   s.route=id=>{s.chat=id;RoutedChanged.Fire()}
-  s.press=id=>host.find("AddCommand",id).spec.run()
-  s.has=id=>host.contributionsOf("AddCommand").some(c=>c.spec.id===id)
-  s.phase=()=>host.contributionsOf("AddCommand").filter(c=>c.spec.id==="toolbar-state").map(c=>c.spec.title).join("|")
+  s.press=id=>({"toolbar-mic":()=>pressBox(host,"mic"),"toolbar-finish":()=>pressBox(host,"mic"),
+    "toolbar-live":()=>pressBox(host,"live"),"toolbar-end":()=>pressBox(host,"live")}[id] || host.find("AddCommand",id).spec.run)()
+  s.has=id=>id==="toolbar-finish" ? boxLabel(host,"mic")==="Finish dictation" : boxLabel(host,"live")==="End Live"
+  s.phase=()=>boxPhase(host)
   s.view=()=>JSON.stringify(host.find("AddSlot","live-orb").spec.render())
   s.named=op=>s.ops.filter(o=>o.op===op)
   return s
@@ -238,10 +240,10 @@ test("the message box hears every phase of a dictation and of a call",async t=>{
   await wait(400)
   assert.match(s.view(),/Starting Live/)
   s.helpers[1].emit({event:"listening"})
-  await until(()=>s.phase()==="listening","listening")
+  await until(()=>s.phase()==="live","listening")
   assert.doesNotMatch(s.view(),/Starting Live/)
   s.press("toolbar-mic")
-  await until(()=>s.phase()==="listening muted","muted")
+  await until(()=>s.phase()==="live muted","muted")
   s.press("toolbar-end")
   assert.equal(s.phase(),"stopping")
   assert.match(s.view(),/Ending Live/)
@@ -270,6 +272,23 @@ test("a refused call shows the server's own reason and can be tried again",async
   assert.equal(s.phase(),"")
   s.press("toolbar-live")
   assert.equal(s.phase(),"starting")
+})
+
+for (const [name, final, edit, expected] of [
+  ["marker", "(gunshots)", null, "Keep"],
+  ["edited marker", "(gunshots)", "Keep my edits", "Keep my edits"],
+  ["missing final", "", null, "Keep gunshots"],
+]) test(`helper dictation: ${name}`, async t => {
+  const s = await dictating(t)
+  s.say("gunshots")
+  await until(() => s.draft === "Keep gunshots", "partial")
+  if (edit) s.type(edit)
+  s.final = final
+  s.press("toolbar-finish")
+  await until(() => s.named("finish").length === 1 && !/Writing|Recording/.test(s.view()), "finish")
+  await wait(250) // Include deferred edits beyond the host's 150 ms acknowledgement window.
+  assert.equal(s.draft, expected)
+  assert.deepEqual(s.prompts, [])
 })
 
 async function dictating(t, options) {
@@ -354,6 +373,10 @@ test("an edit the host dropped is written again in full",()=>{
   runInNewContext(readFileSync(new URL("../gui/composer-controls.js",import.meta.url),"utf8"),{module})
   const {dictationDraft} = module.exports
   const draft=dictationDraft()
+  const retract=dictationDraft()
+  retract.edit("Keep", "gunshots")
+  retract.seen("Keep gunshots")
+  assert.equal(retract.edit("Keep gunshots", "", true, true), "Keep")
   assert.equal(draft.edit("Hi","one"),"Hi one")
   assert.equal(draft.edit("Hi","one two"),"Hi one two","never seen, so it was dropped")
   draft.seen("Hi one two")

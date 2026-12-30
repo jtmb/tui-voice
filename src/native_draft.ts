@@ -32,6 +32,7 @@ export function nativeDraft(origin: string, launch: (
       const run = randomBytes(8).readBigUInt64BE()
       let turn = 1n, paused = false
       let text = ""
+      let retract = false
       // What the window may learn about a helper-owned microphone.
       let state: CaptureState = { listening: false, level: 0, ended: false }
       // A host that steers admits each finished turn at once, also while the
@@ -41,6 +42,7 @@ export function nativeDraft(origin: string, launch: (
       if (controller) live?.attach?.(controller)
       const conversation = browserConversation(controller ? { mode: "live", controller } : {
         mode: "draft", update(edit) { text = edit(text) }, words(value) { state.words = value },
+        retract() { retract = true },
       })
       let closing: Promise<void> | undefined
       let release = () => grants.revoke(identity, token)
@@ -88,6 +90,7 @@ export function nativeDraft(origin: string, launch: (
       disconnected.addEventListener("abort", lost, { once: true })
       return {
         run: String(run), turn: "1", cancel,
+        get retract() { return retract },
         status() {
           check()
           return { ...state, paused }

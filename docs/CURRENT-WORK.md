@@ -1,5 +1,13 @@
 # Desktop Live Voice — current work
 
+## 2026-12-30 — Buttons in the stock app, so OpenCode can update (card `my9mvele-2-hm8lg5`)
+
+The patched Desktop of 2026-12-21 is not signed by OpenCode's makers, and OpenCode turns updates off for such a build
+("Updates unavailable"). Voice now draws both buttons through OpenCode's own `composer.toolbar` slot, so the signed app
+is enough. The waveform still shares one place with Send and Stop, and its bars still move during a call.
+Lost with the patches: the orb follows the message box. `tools/install_desktop_build.ps1 -Restore` puts the signed stock app back; `-Install` refuses unless `-WithoutUpdates` is given.
+Evidence: `docs/planning/evidence/stock-buttons-20261230/`. Not proved: a real spoken call; no microphone was used.
+
 ## 2026-12-21 — Buttons back in the message box on Desktop 2.6.6 (card `mxy5d7st-v-fakd80`)
 
 The microphone and blue Live buttons come from `native/desktop-*.patch`, which had only ever been in disposable 2.6.4

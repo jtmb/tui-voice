@@ -101,6 +101,16 @@ export class LiveAdapterError extends Error {
   }
 }
 
+// Only a genuine missing-message answer proves a message is absent from
+// history; Desktop's native path (src/native_live_ctx.ts) uses the same test.
+function missingMessage(error: any): boolean {
+  if (!error || typeof error !== "object") return false
+  const tag = error._tag ?? error.data?._tag
+  if (tag === "MessageNotFoundError") return true
+  if (error.status === 404 || error.statusCode === 404) return true
+  return error.cause?.status === 404
+}
+
 function fail(code: string, message: string): never {
   throw new LiveAdapterError(code, message)
 }
@@ -508,7 +518,6 @@ export function createOpenCodeLiveAdapter(context: any, options: {
     }
     try {
       await inbox.cancel({sessionID, inboxID: id}, signal ? {signal} : undefined)
-      return "cancelled"
     } catch (error) {
       // It may have been delivered between our decision and the cancel: look.
       if (!originalTransport(signal)) return "unknown"
@@ -520,6 +529,37 @@ export function createOpenCodeLiveAdapter(context: any, options: {
       }
       if (!stillPending) return "gone"
       throw error
+    }
+    // A successful answer is not a withdrawal: the host also acknowledges a
+    // cancel that lost the race with delivery. Only a message that has left the
+    // inbox and is proven absent from history was withdrawn, so only then do
+    // the words go back to the draft (card my41zvq3-cv-2erlew).
+    if (!originalTransport(signal)) return "unknown"
+    let listed: boolean | null
+    try { listed = await pending() } catch { return "unknown" }
+    if (!originalTransport(signal) || listed !== false) return "unknown"
+    const delivered = await inHistory(sessionID, id, signal)
+    if (!originalTransport(signal)) return "unknown"
+    return delivered === false ? "cancelled" : delivered === true ? "gone" : "unknown"
+  }
+
+  /**
+   * Whether the chat history holds Live's message as a user message: true when
+   * it does, false only on a genuine missing-message answer, undefined when the
+   * history cannot be read. A transport or server failure is never "absent".
+   */
+  async function inHistory(sessionID: string, id: string, signal?: AbortSignal): Promise<boolean | undefined> {
+    const get = context.client?.session?.message?.get
+    if (typeof get !== "function") return undefined
+    try {
+      const result = await get({sessionID, messageID: id}, signal ? {signal} : undefined)
+      if (result?.error !== undefined || result?.response?.status === 404) {
+        return missingMessage(result.error) || result?.response?.status === 404 ? false : undefined
+      }
+      const message = result?.data ?? result
+      return message?.id === id && message.type === "user" ? true : undefined
+    } catch (error) {
+      return missingMessage(error) ? false : undefined
     }
   }
 

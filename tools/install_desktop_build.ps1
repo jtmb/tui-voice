@@ -13,15 +13,18 @@
             Desktop and checks it stays up. Any failure puts the previous files back and starts them.
   -Restore  puts the backed-up stock files back the same way.
 
-  An OpenCode update installs stock files again. Rebuild for the new version, then run -Install again.
+  Nobody needs -Install any more: Voice draws its buttons in the stock app (2.6.6 and newer). A local build is not
+  signed by OpenCode's makers, so OpenCode turns its own updates off ("Updates unavailable"). -Install therefore
+  refuses unless -WithoutUpdates says that is wanted. Use -Restore to get updates back.
 
 .EXAMPLE
-  powershell -NoProfile -File tools/install_desktop_build.ps1 -Install -Stage <folder holding the built app>
+  powershell -NoProfile -File tools/install_desktop_build.ps1 -Restore
 #>
 param(
   [switch]$Status,
   [switch]$Install,
   [switch]$Restore,
+  [switch]$WithoutUpdates,
   [string]$Stage = "",
   [string]$App = "",
   [string]$Backup = "",
@@ -119,6 +122,7 @@ try {
   if (($Status, $Install, $Restore | Where-Object { $_ }).Count -ne 1) { throw "Choose one of -Status, -Install or -Restore." }
   if (-not (Test-Path -LiteralPath $Exe)) { throw "OpenCode Desktop is not installed at $App" }
   if ($Status) { Say "installed: $(Kind) $(VersionOf $App)"; exit 0 }
+  if ($Install -and -not $WithoutUpdates) { throw "This build turns OpenCode's updates off, and Voice no longer needs it: the stock app 2.6.6 and newer shows the buttons. Nothing was changed. Add -WithoutUpdates to install it anyway." }
   if ($Install) {
     foreach ($n in $Names) { if (-not $Stage -or -not (Test-Path -LiteralPath (Join-Path $Stage $n))) { throw "-Stage must be the folder that holds $($Names -join ' and ')" } }
     $have = VersionOf $App; $built = VersionOf $Stage

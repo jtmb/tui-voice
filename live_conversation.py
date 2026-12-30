@@ -323,7 +323,9 @@ class LiveConversation:
 
     def _glimpse_ready(self):
         """The open phrase has enough new voice, and nothing else is waiting."""
-        pause = (self.silence_bytes - GLIMPSE_MARGIN_BYTES) / FRAME_BYTES
+        pause = (
+            self.silence_bytes - self.quiet_bytes - GLIMPSE_MARGIN_BYTES
+        ) / FRAME_BYTES
         return (
             self.fast_preview
             and self.active
@@ -404,7 +406,11 @@ class LiveConversation:
                     glimpse = None
                     if not self.jobs and not self.done:
                         self.glimpsed_bytes = len(self.audio)
-                        glimpse = (self.turn_id, bytes(self.audio), self.segment_overlap)
+                        glimpse = (
+                            self.turn_id,
+                            bytes(self.audio),
+                            self.segment_overlap,
+                        )
                 if glimpse:
                     turn_id, pcm, overlap = glimpse
                     value = self._decode(pcm)

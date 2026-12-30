@@ -80,6 +80,15 @@ function fixture(options: {drainTimeoutMs?: number; captureCancelEnds?: boolean}
             pending.splice(index, 1)
           },
         },
+        // Exact history, as the host keeps it: a prompted message that left the inbox without being cancelled
+        // was delivered; anything else is a genuine missing-message answer.
+        message: {
+          get: async ({messageID}: any) => {
+            if (prompts.some(item => item.id === messageID) && !pending.some(item => item.id === messageID) &&
+                !cancelled.includes(messageID)) return {id: messageID, type: "user"}
+            throw Object.assign(new Error("missing"), {_tag: "MessageNotFoundError", status: 404})
+          },
+        },
       },
       provider: {get: async () => ({data: provider})},
       model: {list: async () => ({data: [{providerID: "local", id: "chat", enabled: true}]})},

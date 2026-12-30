@@ -96,7 +96,16 @@ export function nativeLiveContext(ctx: ContextLike) {
     let controller: LiveConversationController | undefined
     let stopped = false
     let minted: string | undefined
-    let admitted: string | undefined
+    // Every acknowledged Live turn stays owned until it is reconciled: in a working chat several can wait at once,
+    // and End must withdraw each of them, not only the latest (card my41zycr-cx-olykqd). Bounded, oldest first.
+    const admitted = new Set<string>()
+    // Dispatch permits a read, not withdrawal. Only a receipt or exact evidence grants ownership.
+    const dispatched = new Set<string>()
+    const own = (id: string) => {
+      dispatched.delete(id)
+      admitted.add(id)
+      for (const old of admitted) { if (admitted.size <= 64) break; admitted.delete(old) }
+    }
     const delivered = new Map<string, Identity>()
     const cancelled = new Set<string>()
     // Accepted without waking the chat, and not yet read by it.
@@ -196,7 +205,9 @@ export function nativeLiveContext(ctx: ContextLike) {
         const result = await guarded(sessionApi.inbox.list({ sessionID }, { signal: scope }), scope)
         const items = Array.isArray(result) ? result : record(result) && Array.isArray(result.data) ? result.data : undefined
         if (!items) return undefined
-        return items.some((item: any) => item?.id === id)
+        const match = items.find((item: any) => item?.id === id)
+        if (match && match.sessionID !== undefined && match.sessionID !== sessionID) return undefined
+        return !!match
       } catch { return undefined }
     }
 
@@ -205,7 +216,8 @@ export function nativeLiveContext(ctx: ContextLike) {
       try {
         const result = await guarded(sessionApi.message.get({ sessionID, messageID: id }, { signal }), signal)
         const item = bare(result)
-        return record(item) && item.type === "user" && item.id === id ? true : false
+        if (record(item) && item.sessionID !== undefined && item.sessionID !== sessionID) return undefined
+        return record(item) && item.type === "user" && item.id === id ? true : undefined
       } catch (error) {
         return missingMessage(error) ? false : undefined
       }
@@ -277,6 +289,10 @@ export function nativeLiveContext(ctx: ContextLike) {
         prompt: async (input: any, options?: any) => {
           // Once dispatched, keep the acknowledgement even if capture ends.
           const scope = within(15000, options?.signal)
+          if (input.sessionID === sessionID && typeof input.id === "string" && !scope.aborted) {
+            dispatched.add(input.id)
+            for (const old of dispatched) { if (dispatched.size <= 64) break; dispatched.delete(old) }
+          }
           return await guarded(sessionApi.prompt(input, { ...(options || {}), signal: scope }), scope)
         },
         switchModel: () => { throw Error("Live never changes the model") },
@@ -338,7 +354,7 @@ export function nativeLiveContext(ctx: ContextLike) {
     lifetime.addEventListener("abort", onAbort, { once: true })
 
     async function cancelPending(id: string, signal?: AbortSignal): Promise<"cancelled" | "gone" | "unknown"> {
-      if (id !== admitted) return "unknown"
+      if (!admitted.has(id)) return "unknown"
       if (delivered.has(id)) return "gone"
       if (cancelled.has(id)) return "cancelled"
       const cleanup = within(5000, signal)
@@ -347,7 +363,7 @@ export function nativeLiveContext(ctx: ContextLike) {
         if (waiting === false) return "gone"
         if (waiting !== true || typeof sessionApi.inbox?.cancel !== "function") return "unknown"
         await guarded(sessionApi.inbox.cancel({ sessionID, inboxID: id }, { signal: cleanup }), cleanup)
-        admitted = undefined
+        admitted.delete(id)
         if (delivered.has(id)) return "gone"
         if (cancelled.has(id)) return "cancelled"
         const still = await pendingStatus(id, cleanup)
@@ -371,17 +387,21 @@ export function nativeLiveContext(ctx: ContextLike) {
       newInboxID() { return minted = liveMessageID() },
       chatBusy() { return busy },
       async isPending(id) {
-        if (id !== admitted) return undefined
+        if (!admitted.has(id)) return undefined
         if (delivered.has(id) || cancelled.has(id)) return false
         try { return await pendingStatus(id, within(3000)) } catch { return undefined }
       },
       async readAdmission(id, signal) {
-        if (id !== admitted) return "unknown"
+        if (!admitted.has(id) && !dispatched.has(id)) return "unknown"
         if (delivered.has(id)) return "delivered"
         const scope = within(3000, signal)
         try {
           const pending = await pendingStatus(id, scope)
-          if (pending === true) return "pending"
+          if (pending === true) {
+            if (scope.aborted || (!admitted.has(id) && !dispatched.has(id))) return "unknown"
+            own(id)
+            return "pending"
+          }
           if (pending !== false) return "unknown"
           const inHistory = await deliveredInHistory(id, scope)
           return inHistory === true ? "delivered" : "unknown"
@@ -397,8 +417,9 @@ export function nativeLiveContext(ctx: ContextLike) {
         const receipt = bare(await adapter.prompt(snapshot, text, { id,
           signal: early ? AbortSignal.any([lifetime, early.signal]) : lifetime, ...(early ? { early } : {}) })) as Partial<Receipt> | undefined
         const actual = typeof receipt?.id === "string" ? receipt.id : id
+        dispatched.delete(id)
         if (receipt?.sessionID !== undefined && receipt.sessionID !== sessionID) throw Error("Live destination changed")
-        admitted = actual
+        own(actual)
         if (early && !delivered.has(actual) && !cancelled.has(actual) && interruptions === before) {
           parked.set(actual, text)
           void wakeParked()

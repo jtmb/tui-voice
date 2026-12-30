@@ -1,5 +1,10 @@
 # Architecture
 
+For Desktop dictation, a nonempty final transcript cleaned to silence
+sets `retract` on the finish reply. The composer removes only the provisional
+suffix it still owns. An empty final instead preserves the preview; neither
+case sends a message.
+
 `tui-voice` is a local OpenCode plugin with a TUI half, a Desktop GUI
 half, and for OpenCode Desktop 2.6 a server half that registers the
 Desktop RPC. It has no network service of its own beyond the loopback
@@ -68,11 +73,9 @@ loaded from `TUI_VOICE_RELEASE` or `<data home>/tui-voice/release` only when
 `gui/release.js`.
 
 Two stock Desktop 2.6.5 limits are recorded in
-[Native installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app):
-the inline composer microphone/waveform controls, reserved Live space and
-composer-anchored orb placement come from `native/desktop-composer.patch`,
-which the stock app does not include
-([build and install](NATIVE-INSTALL.md#buttons-in-the-message-box-windows)); and the plugin server context has no
+[Native installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app):
+the stock app keeps no space free for the Live orb and does not move it with
+the message box (the two buttons are there from 2.6.6 on); and the plugin server context has no
 `session.active`, `session.inbox` or `session.message`, so pending
 cancellation and history confirmation return `"unknown"` and can warn
 "Check the original chat". A changed manifest or GUI needs a server location
@@ -223,7 +226,10 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   also reads the phrase still being spoken, for the screen only. It starts
   only while a voice is heard and no other work waits, and only when the last
   reading, scaled to the length of the phrase, says it will be done 0.2 s
-  before the pause that ends a turn is over, and in 0.6 s at most. A slow
+  before the pause that ends a turn is over, and in 0.6 s at most. Subtract
+  quiet time already heard: 0.1 s into a 0.8 s pause leaves 0.5 s to read.
+  At the minimum 0.2 s pause, only an initial zero-cost estimate with no
+  elapsed quiet fits. This is a projection, not a timing guarantee. A slow
   computer therefore does one early reading and no more. A running reading
   cannot be stopped: if the engine stalls, the final waits for it. The final reads the phrase again, whole. Measured after: first
   words at 0.8 s, the same final text at the same time.
@@ -487,14 +493,20 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   nothing is duplicated. A reply that failed or was stopped does not wake it. A
   Stop still on its way to Live can lose that race, as with OpenCode's own Stop. Live makes no other automatic
   retry on an uncertain result.
-- **What the message box shows.** The window half registers one hidden
-  command, `tui-voice.toolbar-state`, whose title is the phase: `opening`,
-  `recording`, `writing`, `starting`, `listening`, `thinking`, `speaking`
-  or `stopping`, plus ` muted` during a call. It is absent at rest and is
-  withdrawn and added again on each change. The patched Desktop
-  (`apps/desktop/src/shell/view/composer/voice.rs`) only draws it. With an
-  older window half, `toolbar-finish` and `toolbar-end` still give the
-  recording and call looks.
+  If the prompt reply is lost, dispatch permits a read of that exact Live
+  ID in the original chat, not cancellation. A matching queue entry proves
+  pending ownership. An empty queue alone proves nothing: look for the
+  matching user message before reporting delivery. Without evidence, warn
+  and withhold the speech rather than sending it again.
+- **What the message box shows.** The window half draws two buttons in the
+  `composer.toolbar` slot (`messageBoxSlot` in `gui/init.js`) from one phase:
+  `opening`, `recording`, `writing`, `starting`, `listening`, `thinking`,
+  `speaking` or `stopping`, plus ` muted` during a call. Desktop 2.6.6 and
+  2.7.0 keep the drawn message box when a slot in it calls `Refresh`, but not
+  when a contribution is added. So `drawMessageBox` withdraws the slot and
+  adds it again, only when what it shows changes. The slot row takes all free
+  room, and the waveform is pinned past its end, over the greyed-out Send, so
+  the waveform, Send and Stop share one place (`canOfferLive` decides).
 - **TUI hold.** While a reply is executing,
   `readyTurns` returns nothing, so spoken turns wait. "Executing" is the reply
   Live sent **or the chat's own state** (`deps.chatBusy`, from the adapter's
@@ -523,7 +535,13 @@ speech_start / partial / speech_end / turn  ──▶ controller ──▶ sessi
   IDs via `session.inbox.cancel`; on Desktop that call stays on the pinned
   original connection. Live never adopts a different ID from an acknowledgement
   or matches by text. Only known unsent or confirmed withdrawn words return
-  to the original draft once; delivered words stay in chat. Unknown results
+  to the original draft once; delivered words stay in chat. A successful
+  cancel answer alone is not a withdrawal, because the host also acknowledges
+  a cancel that lost the race with delivery. Both the terminal adapter
+  (`opencode_live.ts`) and Desktop's native path (`src/native_live.ts`) report
+  `cancelled` only when the exact ID has left the inbox and history answers a
+  genuine missing-message error. A history entry for the ID means delivered
+  (`gone`); an unreadable inbox or history means `unknown`. Unknown results
   tell the user to check the chat. Cleanup failures are reported separately
   if Live already failed. On Desktop, `LiveDraftQueue` holds recoverable text
   until the original chat and connection are visible again.

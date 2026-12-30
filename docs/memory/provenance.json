@@ -38,26 +38,26 @@
       "verified": "2026-12-04"
     },
     "desktop-26-plugin-rpc": {
-      "applied": "2026-12-23T09:07:35+00:00",
-      "note_sha256": "cd969be2f48034d2d13640ff97b4019802e205c327939825791cef790c1642e0",
+      "applied": "2026-12-30T07:44:49+00:00",
+      "note_sha256": "51a786e5d68f22b54bbffbbc9f1023991ab540fdd4d9525a20625ef99a0ae83e",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-23T09:07:35+00:00",
-        "reference": "2026-12-20 card mxvqfw3d-k-d9p6d1 desktop-265-activation.log and desktop_plugin tests"
+        "recorded": "2026-12-30T07:44:49+00:00",
+        "reference": "card my9mvele-2-hm8lg5, delivery my9trnb8-0-q6ietu"
       },
       "sources": {
-        "gui/composer-controls.js": "5686d912a0792651492ad6ce9a7ddd01386a0fe0d910b344b9bc1b05aa99c50f",
-        "gui/init.js": "c54647feca42d70628a19775712567989e85d6faf684c1ba45c0d1b159e5f008",
+        "gui/composer-controls.js": "3b426c273ba0136e4448585a409dea9814a160ab56a34b4c018515ac4f47aed4",
+        "gui/init.js": "581ee4156bde4ae9f0341f79a65f46d5bfb0e24b6e1f599f34fc280bd8a25eb4",
         "src/desktop_auth.ts": "d156dc12e8deff7e035ac75ccb25d825bfd0504044f2624b0a1fa7786a0a789b",
         "src/desktop_rpc.ts": "6c06bfc8169edb330319ce5766bc782fee73b2bebc380eae276cf1111048dbf7",
-        "src/index.ts": "f17676ccbd90f125c6beac69931f5b3355d9ddad17106b9ea67021548d09f02a",
-        "src/native_live_ctx.ts": "bbef7d49f37da0955e4c46fa8400f95c55fd6a9ade4ef4fe1d1c0a26c3e3c75a",
+        "src/index.ts": "6f556308dc9d7db28efb688e0fa7564c64bc10912935780099dd3fbe33c47bbc",
+        "src/native_live_ctx.ts": "42157518b6380b79f4cd28bf71e1baeabf6093cb7e5268a8d708a9e4a8b95183",
         "src/plugin_runtime.ts": "c8a66f9400613cb5f31957155db90c784477217607bc9b32b8765db17acad4da",
         "tools/install_desktop_release.py": "2f15482d251ee8d02ca7a7922c8a18fa244032274de90be92c5c1957ff2a8c4d"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "desktop-live-conversation": {
       "applied": "2026-12-22T00:56:27+00:00",
@@ -237,6 +237,25 @@
       "updated": "2026-12-17",
       "verified": "2026-12-17"
     },
+    "desktop-runtime-held-per-location": {
+      "applied": "2026-12-26T23:39:21+00:00",
+      "note_sha256": "4f80a9dff43ba362ddd1bd9c20de4caa734b7bb065c93fee13a04d594c9b08a0",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-26T23:39:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-VOICE-CHANNEL.md": "743f2afe02da2480f5f9a81f11f9676902c888763f7a1dabd6ceb061116cc348",
+        "docs/NATIVE-INSTALL.md": "29b43b7d486fc5c132e61c7553a6a21e0d9a8bb3e2e821f947a5b00266f79933",
+        "src/desktop_runtime.ts": "b614715f24e5cefc4b671014fbb7e2f48b5c96ff251955024d3bdca8ef85d3ba",
+        "src/index.ts": "6f556308dc9d7db28efb688e0fa7564c64bc10912935780099dd3fbe33c47bbc",
+        "tests/desktop_plugin.test.mjs": "fcef100d162bcab607cb633aa1cff90615cb425f52d8786041b4913332ffd56f"
+      },
+      "updated": "2026-12-26",
+      "verified": "2026-12-26"
+    },
     "desktop-stop-can-resume-pending-steers": {
       "applied": "2026-12-22T04:30:48+00:00",
       "note_sha256": "e9c8ab29ad994c50cfe26d5b2e48ed7cbfd33e1752121d88e6a9c09da7066ac9",
@@ -273,19 +292,19 @@
       "verified": "2026-12-21"
     },
     "dictation-writes-while-speaking": {
-      "applied": "2026-12-24T14:51:47+00:00",
-      "note_sha256": "f64235230cb08528c13028130f6e6e19d72cbc7180e91bb5f16488cf111abf79",
+      "applied": "2026-12-27T08:51:10+00:00",
+      "note_sha256": "d2d57dd85c33fe9ec1458c89fceb728e959251bb6c58ff51ea9dd8bec05eb2b6",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-24T14:51:47+00:00",
+        "recorded": "2026-12-27T08:51:10+00:00",
         "reference": "Owner message 2026-12-24 on live words (card my1lieue-0-zen2sj)"
       },
       "sources": {
-        "gui/composer-controls.js": "4695cd4ebb0077262e353b8b07453165e3f5967de3ee7c4081f2d8c0efc5df31",
-        "src/browser_conversation.ts": "f70d5c208d39b5dae2dc5b17270ea947339b15473c97b7ab2a107c7bf33e8149",
-        "src/native_draft.ts": "bcb98d158e2fda5067b2c4f01bb8e46db1e1d23183c8bac8d5efc30ec0d2386f",
-        "tests/desktop_helper_capture.test.mjs": "fcad75f2946647d5c161a09ee00de4dacc6a1ec132d4d321291594507dc79ba7"
+        "gui/composer-controls.js": "3b426c273ba0136e4448585a409dea9814a160ab56a34b4c018515ac4f47aed4",
+        "src/browser_conversation.ts": "763f7b806d5e3f204bbaf4d8b761eb7320c5c7676c09cca4ded6370689f59ae5",
+        "src/native_draft.ts": "aeaa45b114c1a970075fb7a633961b2ea1994c2d5caf164d32f551a845d40dec",
+        "tests/desktop_helper_capture.test.mjs": "d2f95300736fddccd5e508a9986f12a638359d8e8f0f35468f622e3e451e8685"
       },
       "updated": "2026-12-24",
       "verified": "2026-12-24"
@@ -489,6 +508,22 @@
       "updated": "2026-12-24",
       "verified": "2026-12-24"
     },
+    "lost-admission": {
+      "applied": "2026-12-27T08:37:37+00:00",
+      "note_sha256": "7ddfe53997900afcddece12f1e20770920fe5df2f882abd304df2629d37b12a5",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T08:37:37+00:00",
+        "reference": null
+      },
+      "sources": {
+        "src/native_live_ctx.ts": "42157518b6380b79f4cd28bf71e1baeabf6093cb7e5268a8d708a9e4a8b95183",
+        "tests/desktop_plugin.test.mjs": "848fced04fce2e31dc7b1a9dbcb98f5596689fac90ed06b75b0ae0d14f6dcecb"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
+    },
     "natural-read-aloud": {
       "applied": "2026-12-22T00:47:27+00:00",
       "note_sha256": "9a89fea741dfdf8736b972dc45c682f595e65ca096a95ce47d500f4c1427d257",
@@ -529,6 +564,22 @@
       },
       "updated": "2026-12-17",
       "verified": "2026-12-21"
+    },
+    "quiet-budget": {
+      "applied": "2026-12-27T08:08:42+00:00",
+      "note_sha256": "a3388c34f9b83cc8c62f38a3ec9515123400031ef0c74c9df24d3c29803c74a0",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T08:08:42+00:00",
+        "reference": null
+      },
+      "sources": {
+        "live_conversation.py": "c1f6ce810b592e4143126815f407c213b7fc1573cfd715964578825b6012fbf8",
+        "tests/test_live_conversation.py": "3dd0e5e1ca3732892c483abc5c21fdf3f0be27aa713cdb22c5f5164beb797fd6"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
     },
     "read-aloud-persistence": {
       "applied": "2026-12-22T00:56:27+00:00",
@@ -665,44 +716,44 @@
       "verified": "2026-12-18"
     },
     "voice-button-states": {
-      "applied": "2026-12-23T09:55:31+00:00",
-      "note_sha256": "ff110d453a06d3fe8e90dd97f9966045afa0bf00945fe251725f1de204ef83a9",
+      "applied": "2026-12-30T07:44:23+00:00",
+      "note_sha256": "d39fcaaccaefc581dc1050f05a3c8279860b54c07e1f68f332c2abf4c7254857",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-23T09:55:31+00:00",
-        "reference": null
+        "recorded": "2026-12-30T07:44:23+00:00",
+        "reference": "card my9mvele-2-hm8lg5, delivery my9trnb8-0-q6ietu"
       },
       "sources": {
-        "docs/ARCHITECTURE.md": "8abf3d68381f0f75dc0d14a36bfa531d62575d5f172363bdc16dc534f9b4e749",
-        "docs/DESKTOP-CONTROLS.md": "ecd55192a615246807a4c590c2b023b3ed819a9ad9e003e0aac87015192ab666",
-        "gui/init.js": "c54647feca42d70628a19775712567989e85d6faf684c1ba45c0d1b159e5f008",
-        "native/desktop-composer.patch": "e318796a1c47cac2b59bf6e755a1a4bc7f69685d81f92bc92e76ffb97721ec24",
-        "tests/button-press.mjs": "913a726064d6eb4a9406788680c7c973606899ab0582b6a1b83e4989d809b66b",
-        "tests/desktop_helper_capture.test.mjs": "80dbd17912079fd171e197274bbb04ead25c18623fd011ca08655cb34b0ec647"
+        "docs/ARCHITECTURE.md": "6becbd56d4c52db81e8fe53e04879cd5c56c92e74670c4b35f9f61d3c387e8c0",
+        "docs/DESKTOP-CONTROLS.md": "648380f94bd094c5844516ccebe1ddb1a83705d995bcb6293bf2daef93264f42",
+        "gui/init.js": "581ee4156bde4ae9f0341f79a65f46d5bfb0e24b6e1f599f34fc280bd8a25eb4",
+        "rules.md": "b0eb7f88fc045124dd81524fb4eab2ddb746ff4cefecfa05cc36b86396cddbaa",
+        "tests/button-press.mjs": "4ab32d45be387ab6d4ae66c8ea3d9b8f3a0c230bd96fdeb057f40a437378bd99",
+        "tests/desktop_helper_capture.test.mjs": "6c1a5496a97817c93860366a6d2b4a608f0f5d099b73fd52373551d41565ce7e"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "voice-buttons-need-patched-desktop": {
-      "applied": "2026-12-22T04:28:10+00:00",
-      "note_sha256": "8d06eddac894b1ad0440ff75ad6f3e791fe9d78af0d108c9e2bd46e855b92072",
+      "applied": "2026-12-30T07:41:43+00:00",
+      "note_sha256": "8ba1503b8b17a359e82bd762d3fc930d283b8aa8bed92e4bb6065046af8e06b7",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-22T04:28:10+00:00",
-        "reference": "card mxy5d7st-v-fakd80"
+        "recorded": "2026-12-30T07:41:43+00:00",
+        "reference": "owner report 2026-12-30, card my9mvele-2-hm8lg5"
       },
       "sources": {
-        "docs/CURRENT-WORK.md": "88893e4f1b030f7b0f8d5ac7f2e4ca03cbfecec66d553800f2c77611f2a7d18b",
-        "docs/NATIVE-INSTALL.md": "f19c98d1222894ee7a0e1579c68ec9be3482193c4cedc17e2b79878627163218",
-        "native/desktop-composer.patch": "48a78cc951906328dfd0e798eb1677f5adac93652cdcbf5e3e0b30d2468d9a47",
-        "tools/build_desktop.ps1": "54213b5d059e6989d6c2b392f2613bd4766f76e68497fe46f7a3b5a653593052",
-        "tools/check_desktop_policy.py": "d2d96ba326fe06dc63d6b5dd14cc16173b3ba4e10d64ff7a606603840bb3fcab",
-        "tools/install_desktop_build.ps1": "70c335585d893a6ac10e476a6572a43ee458c76c295e62783aa5af80c1dc98dd"
+        "docs/NATIVE-INSTALL.md": "61d82a5b222d6abeeec08dd2f8ad2091006e63a1664c36ed2af45d343e325125",
+        "gui/init.js": "581ee4156bde4ae9f0341f79a65f46d5bfb0e24b6e1f599f34fc280bd8a25eb4",
+        "gui/plugin.toml": "58b539f001db8c1278dbbd693eeecea35acafea1a068e0a3d420e6898ea438da",
+        "tests/button-press.mjs": "4ab32d45be387ab6d4ae66c8ea3d9b8f3a0c230bd96fdeb057f40a437378bd99",
+        "tests/install_desktop_build.test.mjs": "be2cc75724a66a7f6114a73003573e8c12f094f33f70abad9bcbf4471dd17ff1",
+        "tools/install_desktop_build.ps1": "8b2b59da39fd0df817e631339b362ff5132ebe6b98307153912fe71dc4d42f47"
       },
-      "updated": "2026-12-21",
-      "verified": "2026-12-21"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "voice-cloud-rate": {
       "applied": "2026-12-22T00:45:56+00:00",
@@ -1100,6 +1151,24 @@
       "updated": "2026-12-18",
       "verified": "2026-12-18"
     },
+    "voice-live-owns-every-waiting-turn": {
+      "applied": "2026-12-26T22:39:00+00:00",
+      "note_sha256": "2aea7b39b43a8dde25e240057cad8ac13feaf2d7e74f5ee3365bb56e97e19bb1",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-26T22:39:00+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DESKTOP-CONTROLS.md": "e9c28872f5d090a98791b1e4018833d0476eb8c30d891897531880e0eedc036a",
+        "src/native_live.ts": "0fe411014eb86798002d9c952fdb53326bb202d1a62cdd6d8d0e10feada12d47",
+        "src/native_live_ctx.ts": "7ef8a7358a9de3b75475d38b4e41e1876d6f62c6e99f9e2a0255b0c8e7e54cd0",
+        "tests/native_live_owned_turns.test.mjs": "38b1d9db69e91a46d10e0e02cd01d0b1724e94f8adeaf8af6a2d5fc6089714ef"
+      },
+      "updated": "2026-12-26",
+      "verified": "2026-12-26"
+    },
     "voice-live-stream-ownership": {
       "applied": "2026-12-22T04:36:21+00:00",
       "note_sha256": "e96db0283df929cbc27fc320af5653d483d392bfe794dad49637370c495615b0",
@@ -1218,8 +1287,12 @@
     },
     "voice-native-composer-actions": {
       "applied": "2026-12-22T04:37:21+00:00",
+      "archive": "docs/memory/archive/voice-native-composer-actions.md",
+      "lifecycle": "merged",
       "note_sha256": "84f6fa84fea660dc1087e43d6af946f311c3aa6eb00423044a05368166fa2c31",
       "origin": "tested-lesson",
+      "redirect": "voice-button-states",
+      "retiredAt": "2026-12-30T07:44:23+00:00",
       "review": {
         "basis": "tested-lesson",
         "recorded": "2026-12-22T04:37:21+00:00",
@@ -1291,21 +1364,23 @@
       "verified": "2026-12-18"
     },
     "voice-pending-cleanup": {
-      "applied": "2026-12-22T00:46:27+00:00",
-      "note_sha256": "247ac5230b4e154ff0b827f016410b4cc3ce653e8ffbf5118d08db6a5e4cbc2d",
+      "applied": "2026-12-26T22:07:04+00:00",
+      "note_sha256": "db1c17d9b57b53a4da6da2e5683b2903fe111df2dc0b8fac32b189fd72ab6a5b",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-22T00:46:27+00:00",
+        "recorded": "2026-12-26T22:07:04+00:00",
         "reference": null
       },
       "sources": {
         "native/voice-host.test.ts": "c06235fd4ce7422bf74796009d408df01629c93ae9e9f3c124cf1766eec32dd8",
-        "src/native_live.ts": "58ebf022c7f75bae298dcc839efdd7a7df6aafc37ba792df4d93c59dc8596664",
-        "tests/desktop_channel.test.mjs": "cd1e743588ac65b5f00fdd75156ee837bc0bed6779f1591ecfa0758161d521b9"
+        "opencode_live.ts": "975af8133eea6feb8df15af55068f37464545db6c79841280a43b8c0a5aea0be",
+        "src/native_live.ts": "28cbf03fd6b86d050947a3480241125ece117fd76a95101d354ea07acb3816ca",
+        "tests/desktop_channel.test.mjs": "40ffc191c68e30eef85d6a2dabd248d5188624e2120ef6cbea809f1695e1bd8f",
+        "tests/opencode_live.test.ts": "8dfea12b9faac08c6a9d7dc797e14e5cc5920d5a1907ac95fb9225a3cf4e4e20"
       },
-      "updated": "2026-12-18",
-      "verified": "2026-12-18"
+      "updated": "2026-12-26",
+      "verified": "2026-12-26"
     },
     "voice-playback-boundary": {
       "applied": "2026-12-22T00:46:27+00:00",

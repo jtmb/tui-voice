@@ -3,6 +3,9 @@
   Builds OpenCode Desktop at the installed version with the Voice composer buttons. Windows only.
 
 .DESCRIPTION
+  Not needed for the buttons any more: the stock app 2.6.6 and newer shows them. A local build turns OpenCode's updates
+  off. Kept for work on the patches.
+
   Downloads OpenCode's source at the installed version's tag into -Work, applies native/desktop-composer.patch,
   desktop-return.patch and desktop-reply.patch, and runs OpenCode's own packaging script. It installs nothing and opens
   no window. Afterwards run the printed tools/install_desktop_build.ps1 command.

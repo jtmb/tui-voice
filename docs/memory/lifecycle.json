@@ -98,6 +98,21 @@
       "scope": "repo",
       "state": "archived"
     },
+    "voice-native-composer-actions": {
+      "archive": "docs/memory/archive/voice-native-composer-actions.md",
+      "at": "2026-12-30T07:44:23+00:00",
+      "note_sha256": "84f6fa84fea660dc1087e43d6af946f311c3aa6eb00423044a05368166fa2c31",
+      "origin": "unknown",
+      "reason": "Consolidates the one-place rule for waveform, Send and Stop; the rest described the retired patched Desktop (measured bounds, reserved 160-point dock)",
+      "redirect": "voice-button-states",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-30T07:44:23+00:00",
+        "reference": "card my9mvele-2-hm8lg5, delivery my9trnb8-0-q6ietu"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
     "voice-preview-fixture": {
       "archive": "docs/memory/archive/voice-preview-fixture.md",
       "at": "2026-12-18T23:31:55+00:00",

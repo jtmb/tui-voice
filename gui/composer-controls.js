@@ -63,8 +63,9 @@ function dictationDraft() {
     /** The box shows this text now. */
     seen(current) { if (last && current === last.after) last = undefined },
     /** The box with every word so far, or undefined to leave it alone. */
-    edit(current, text, final) {
+    edit(current, text, final, retract) {
       reconcile(current)
+      if (final && retract && !text) return written ? base : undefined
       const left = new Map(given)
       const fresh = wordsOf(text).filter(word => {
         const name = bare(word), n = left.get(name) || 0
@@ -84,4 +85,9 @@ function dictationDraft() {
     },
   }
 }
-module.exports = { composerControls, microphoneClock, dictationDraft }
+function finalEdit(text, draft, retract) {
+  if (!text && !(draft && retract)) return
+  if (draft) return current => draft.edit(current, text, true, retract) ?? current
+  return current => current + (current && !/\s$/.test(current) ? " " : "") + text
+}
+module.exports = { composerControls, microphoneClock, dictationDraft, finalEdit }

@@ -33,7 +33,7 @@ function setup(t, { built = "2.6.6" } = {}) {
 test("install backs up the stock files, swaps both, and restore puts them back", { skip }, (t) => {
   const s = setup(t)
   assert.match(s.run("-Status").out, /installed: stock 2\.6\.6/)
-  const done = s.run("-Install", "-Stage", s.stage)
+  const done = s.run("-Install", "-WithoutUpdates", "-Stage", s.stage)
   assert.equal(done.code, 0, done.out)
   assert.equal(s.dll(), "patched dll")
   assert.equal(readFileSync(join(s.backup, "opencode-desktop.dll"), "utf8"), "signed dll")
@@ -41,15 +41,24 @@ test("install backs up the stock files, swaps both, and restore puts them back",
   assert.ok(!existsSync(join(s.app, "voice-next")) && !existsSync(join(s.app, "voice-previous")))
   // A second build over the first must not replace the stock backup with a patched file.
   writeFileSync(join(s.stage, "opencode-desktop.dll"), "patched again")
-  assert.equal(s.run("-Install", "-Stage", s.stage).code, 0)
+  assert.equal(s.run("-Install", "-WithoutUpdates", "-Stage", s.stage).code, 0)
   assert.equal(readFileSync(join(s.backup, "opencode-desktop.dll"), "utf8"), "signed dll")
   assert.equal(s.run("-Restore").code, 0)
   assert.equal(s.dll(), "signed dll")
 })
 
+test("a build that would turn updates off is refused unless that is asked for", { skip }, (t) => {
+  const s = setup(t)
+  const r = s.run("-Install", "-Stage", s.stage)
+  assert.equal(r.code, 1)
+  assert.match(r.out, /turns OpenCode's updates off/)
+  assert.equal(s.dll(), "signed dll")
+  assert.ok(!existsSync(s.backup))
+})
+
 test("a build for another version is refused and nothing changes", { skip }, (t) => {
   const s = setup(t, { built: "2.6.5" })
-  const r = s.run("-Install", "-Stage", s.stage)
+  const r = s.run("-Install", "-WithoutUpdates", "-Stage", s.stage)
   assert.equal(r.code, 1)
   assert.match(r.out, /The build is 2\.6\.5 but 2\.6\.6 is installed/)
   assert.equal(s.dll(), "signed dll")
@@ -59,7 +68,7 @@ test("a build for another version is refused and nothing changes", { skip }, (t)
 test("an app that does not start is rolled back to the previous files", { skip }, (t) => {
   const s = setup(t)
   writeFileSync(join(s.app, "fail-start"), "")
-  const r = s.run("-Install", "-Stage", s.stage)
+  const r = s.run("-Install", "-WithoutUpdates", "-Stage", s.stage)
   assert.equal(r.code, 1)
   assert.match(r.out, /Put the previous app back/)
   assert.equal(s.dll(), "signed dll")
@@ -68,9 +77,9 @@ test("an app that does not start is rolled back to the previous files", { skip }
 
 test("an unrecognised app is left alone, and an old backup never replaces a newer app", { skip }, (t) => {
   const s = setup(t)
-  assert.equal(s.run("-Install", "-Stage", s.stage).code, 0)
+  assert.equal(s.run("-Install", "-WithoutUpdates", "-Stage", s.stage).code, 0)
   writeFileSync(join(s.app, "opencode-desktop.dll"), "someone else")
-  assert.match(s.run("-Install", "-Stage", s.stage).out, /neither the stock app nor a build/)
+  assert.match(s.run("-Install", "-WithoutUpdates", "-Stage", s.stage).out, /neither the stock app nor a build/)
   writeFileSync(join(s.app, "version.txt"), "2.6.7")
   const r = s.run("-Restore")
   assert.equal(r.code, 1)

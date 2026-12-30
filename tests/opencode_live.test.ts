@@ -16,6 +16,8 @@ function fixture() {
   const calls: any[] = []
   // Messages still pending in the chat's inbox (not yet delivered).
   const pending: any[] = []
+  // User messages the chat history holds (delivered), by id.
+  const history = new Set<string>()
   const listeners = new Map<string, (event: any) => void>()
   const context = {
     ui: {router: {current: () => route}, model: {current: () => selection}},
@@ -41,6 +43,13 @@ function fixture() {
             pending.splice(index, 1)
           },
         },
+        message: {
+          get: async (input: any) => {
+            calls.push(["message.get", input])
+            if (history.has(input.messageID)) return {id: input.messageID, type: "user"}
+            throw Object.assign(new Error("missing"), {_tag: "MessageNotFoundError", status: 404})
+          },
+        },
       },
       provider: {get: async (input: any) => {
         assert.deepEqual(input, {providerID: "local", location: {directory: "/project"}})
@@ -53,7 +62,7 @@ function fixture() {
     },
   }
   return {
-    context, session, provider, definition, calls, listeners, pending,
+    context, session, provider, definition, calls, listeners, pending, history,
     adapter: createOpenCodeLiveAdapter(context),
     route: (value: any) => { route = value },
     select: (value: any) => { selection = value },
@@ -177,6 +186,48 @@ test("cancelPending re-reads when the cancel fails, and rethrows when the messag
   stuck.pending.push({id: "msg_own", type: "user", payload: {text: "x"}})
   ;(stuck.context.client.session as any).inbox.cancel = async () => { throw new Error("server error") }
   await assert.rejects(() => stuck.adapter.cancelPending("chat-a", "msg_own"), /server error/)
+})
+
+test("a successful cancel answer returns the words only when the exact id is proven withdrawn", async () => {
+  // Card my41zvq3-cv-2erlew: the host also answers success when delivery won the race.
+  const setup = (cancel: (f: ReturnType<typeof fixture>) => void) => {
+    const f = fixture()
+    f.pending.push({id: "typed", type: "user", payload: {text: "Stop"}})
+    f.pending.push({id: "msg_own", type: "user", payload: {text: "Stop"}})
+    ;(f.context.client.session as any).inbox.cancel = async (input: any) => {
+      f.calls.push(["inbox.cancel", input])
+      cancel(f)
+    }
+    return f
+  }
+  const leave = (f: any, id: string) => f.pending.splice(f.pending.findIndex((item: any) => item.id === id), 1)
+  // Consumed just before the answer: exact history holds it, so it was delivered.
+  const delivered = setup(f => { leave(f, "msg_own"); f.history.add("msg_own") })
+  assert.equal(await delivered.adapter.cancelPending("chat-a", "msg_own"), "gone")
+  // Still waiting after the answer: not withdrawn.
+  const waiting = setup(() => {})
+  assert.equal(await waiting.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  // Confirmed removal: off the inbox and a genuine missing-message answer.
+  const removed = setup(f => leave(f, "msg_own"))
+  assert.equal(await removed.adapter.cancelPending("chat-a", "msg_own"), "cancelled")
+  // Off the inbox but history unreadable (server error, or no history read): unknown.
+  const broken = setup(f => leave(f, "msg_own"))
+  ;(broken.context.client.session as any).message.get = async () => { throw Object.assign(new Error("boom"), {status: 500}) }
+  assert.equal(await broken.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  const noHistory = setup(f => leave(f, "msg_own"))
+  delete (noHistory.context.client.session as any).message
+  assert.equal(await noHistory.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  const sdkError = setup(f => leave(f, "msg_own"))
+  ;(sdkError.context.client.session as any).message.get = async () => ({error: {status: 503}})
+  assert.equal(await sdkError.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  const unreadableInbox = setup(f => { leave(f, "msg_own"); (f.context.client.session as any).inbox.list = async () => { throw new Error("down") } })
+  assert.equal(await unreadableInbox.adapter.cancelPending("chat-a", "msg_own"), "unknown")
+  for (const f of [delivered, waiting, removed, broken, noHistory, sdkError, unreadableInbox]) {
+    assert.ok(f.pending.some((item: any) => item.id === "typed"), "the other pending item stays")
+    assert.deepEqual(f.calls.filter(call => call[0] === "inbox.cancel"), [["inbox.cancel", {sessionID: "chat-a", inboxID: "msg_own"}]])
+    assert.equal(f.calls.some(call => call[0] === "interrupt"), false, "the chat is never stopped")
+    for (const call of f.calls.filter(call => call[0] === "message.get")) assert.equal(call[1].messageID, "msg_own")
+  }
 })
 
 test("an acknowledgement for a different message id is refused, never adopted", async () => {

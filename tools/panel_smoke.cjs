@@ -1,4 +1,4 @@
-// Contract 1.21 stand-in. Never load into the installed Desktop profile.
+// Contract 1.22 stand-in. Never load into the installed Desktop profile.
 const assert = require("node:assert/strict")
 const { createServer } = require("node:http")
 const { join } = require("node:path")
@@ -254,11 +254,11 @@ async function main() {
   } })
   await host.startWindow()
   assert.equal(host.contributionsOf("AddPanel").length, 0)
-  assert.deepEqual(host.contributionsOf("AddSlot").map(c => c.spec.at), ["window.overlay"])
+  assert.deepEqual(host.contributionsOf("AddSlot").map(c => c.spec.at), ["window.overlay", "composer.toolbar"])
   for (const [command, key] of Object.entries({dictate:"v", live:"l", sound:"m", settings:"s"})) {
     assert.equal(host.find("AddCommand",command).spec.bind,`ctrl+alt+${key}`)
   }
-  console.log("No footer or panel; window.overlay only; Ctrl+Alt+V/L/M/S registered")
+  console.log("No footer or panel; window.overlay and the message box only; Ctrl+Alt+V/L/M/S registered")
   const overlay = host.find("AddSlot","live-orb")
   const page = host.find("AddSettingsPage", "voice")
   assert.doesNotMatch(JSON.stringify(overlay.spec.render()), /Live voice|data:image/)
@@ -374,23 +374,28 @@ async function main() {
   assert.equal(edits, before + 1)
   console.log("Settings suppressed no draft: zero blocked writes, one delivery after close")
   const focus = value => host.window.FocusChanged.Fire(value)
-  const toolbarLive = host.find("AddCommand","toolbar-live").spec.run
-  const toolbarMic = host.find("AddCommand","toolbar-mic").spec.run
+  const { boxButton, boxLabel, pressBox } = await import("../tests/message_box.mjs")
   Message.Fire(reopened, {v:1,op:"phase",phase:"idle"})
+  const typed = draft
+  draft = ""
+  const toolbarLive = boxButton(host, "live").props.onPress
+  draft = typed
+  assert.equal(boxButton(host, "live"), undefined, "typed text hides the Live button")
+  const toolbarMic = () => pressBox(host, "mic")
   const count = replies.length
   toolbarLive()
   assert.equal(replies.length,count,"stale waveform click ignored with draft")
   toolbarMic()
   assert.equal(replies.at(-1).payload.control,"start")
   Message.Fire(reopened, {v:1,op:"phase",phase:"recording"})
-  const finishAction = host.find("AddCommand","toolbar-finish")
-  assert.equal(finishAction.withdrawn, false)
-  finishAction.spec.run()
+  assert.equal(boxLabel(host, "mic"), "Finish dictation")
+  const finishAction = boxButton(host, "mic").props.onPress
+  finishAction()
   assert.equal(replies.at(-1).payload.control,"finish")
   Message.Fire(reopened, {v:1,op:"phase",phase:"idle"})
-  assert.equal(finishAction.withdrawn, true)
+  assert.equal(boxLabel(host, "mic"), "Start dictation")
   const afterFinish = replies.length
-  finishAction.spec.run()
+  finishAction()
   assert.equal(replies.length,afterFinish,"stale finish cannot restart recording")
   assert.equal(draft,"Latest edit. Held words.")
   focus(false)
@@ -400,8 +405,12 @@ async function main() {
   await tick()
   Message.Fire(reopened, {v:1,op:"phase",phase:"live"})
   assert.match(JSON.stringify(overlay.spec.render()), /"w":79.2/)
-  const endAction = host.find("AddCommand", "toolbar-end")
-  assert.equal(endAction.withdrawn, false)
+  assert.equal(boxButton(host, "live"), undefined, "beside Send, no blue button even in a call")
+  const kept = draft
+  draft = ""
+  assert.equal(boxLabel(host, "live"), "End Live")
+  const endAction = boxButton(host, "live").props.onPress
+  draft = kept
   const duringLive = replies.length
   toolbarLive()
   assert.equal(replies.length, duringLive, "stale start cannot end Live")
@@ -521,7 +530,7 @@ async function main() {
   playing.resolve(true)
   await tick()
   console.log("Delayed interruption after End left subsequent reply untouched")
-  assert.equal(endAction.withdrawn, true)
+  assert.notEqual(boxLabel(host, "live"), "End Live")
   assert.equal(floats.length, 0)
   assert.equal(calls.filter(op => op === "live").length, 1)
   console.log("Live focus loss, repeated blur, return and End used one capture and preserved the draft")

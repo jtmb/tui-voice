@@ -104,13 +104,12 @@ read-aloud, clones empty state, idle-unload, **Unload now**, Live rows and
 four command shortcuts. Vision review and cropped dark-screen captures are
 in [docs/planning/evidence/rust-pwa/desktop-265-vision.md](docs/planning/evidence/rust-pwa/desktop-265-vision.md).
 
-Since 2026-12-21 the owner's PC runs a patched Desktop 2.6.6 with the message-box buttons; see
-[Buttons in the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+Since 2026-12-30 the message-box buttons are drawn in the stock app (2.6.6 and newer); the patched build of
+2026-12-21 is retired because it turned OpenCode's updates off. See
+[Buttons in the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box).
 
-Stated limits: stock Desktop does not include
-`native/desktop-composer.patch`, so the inline composer microphone/waveform
-buttons, reserved Live space and composer-anchored orb placement are absent
-(use shortcuts `Ctrl+Alt+V/L/M/S`, message menu and Settings); the plugin
+Stated limits: the stock app keeps no space free for the orb and does not
+move it with the message box; the plugin
 server ctx lacks `session.active`, `session.inbox` and `session.message`, so
 Live confirms idle from session timestamps, event delivery drives
 completion, and pending cancellation/history confirmation return `"unknown"`

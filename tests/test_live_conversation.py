@@ -314,6 +314,26 @@ class ConversationTests(unittest.TestCase):
         live.silence_bytes = round(0.4 * FRAME_BYTES)
         self.assertFalse(live._glimpse_ready())
 
+    def test_preview_reserves_margin_after_elapsed_quiet(self):
+        live = self.listener(lambda data: "words", [], fast_preview=True)
+        live.active = live.segment_has_voice = True
+        live.audio = bytearray(pcm(2.0))
+        live.decoded_bytes = len(live.audio)
+        for pause, quiet, cost, ready in [
+            (800, 0, 600, True),
+            (800, 100, 600, False),
+            (800, 100, 500, True),
+            (800, 0, 601, False),
+            (200, 0, 0, True),
+            (200, 0, 1, False),
+            (200, 100, 0, False),
+        ]:
+            with self.subTest(pause=pause, quiet=quiet, cost=cost):
+                live.silence_bytes = pause * FRAME_BYTES // 1000
+                live.quiet_bytes = quiet * FRAME_BYTES // 1000
+                live.decode_seconds = cost / 1000
+                self.assertEqual(live._glimpse_ready(), ready)
+
     def test_no_early_reading_starts_in_the_pause_that_ends_a_turn(self):
         live = self.listener(lambda data: "words", [], fast_preview=True)
         live.active = live.segment_has_voice = True
@@ -908,7 +928,9 @@ class ListenHelperTests(unittest.TestCase):
         self.addCleanup(warm.stop)
         # Keep the live tests on the historical chunk plan: the real machine's
         # measured rate cache must not change a fixture's chunk count.
-        plan = patch.object(helper, "speech_limits", return_value={"first": None, "limit": 420})
+        plan = patch.object(
+            helper, "speech_limits", return_value={"first": None, "limit": 420}
+        )
         plan.start()
         self.addCleanup(plan.stop)
         runtime = Path(tempfile.mkdtemp())

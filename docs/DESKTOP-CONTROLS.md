@@ -6,17 +6,14 @@ half (`src/index.ts`, RPC `tui-voice.desktop`). In the stock 2.6.5 app the
 Settings → Voice page, commands and shortcuts, message-menu actions and
 the `window.overlay` contribution load. Channel requests use the RPC with a
 loopback-issued per-process token; the window falls back to the native
-`/api/voice-desktop` route in the source build. The inline composer microphone
-and waveform buttons, the reserved Live space and composer-anchored orb
-placement described below depend on `native/desktop-composer.patch`; a
-stock build does not include that patch and uses shortcuts and Settings
-instead. [Buttons in the message box](NATIVE-INSTALL.md#buttons-in-the-message-box-windows)
-builds and installs a Desktop that has it. The stock plugin server context also lacks `session.active`,
+`/api/voice-desktop` route in the source build. From Desktop 2.6.6 on Voice also
+draws the two message-box buttons there
+([Buttons in the message box](NATIVE-INSTALL.md#buttons-in-the-message-box)). The stock plugin server context also lacks `session.active`,
 `session.inbox` and `session.message`; Live reads whether the chat is working
 from the session's `time.busy`/`time.idle` markers, while pending cancellation and history
 confirmation return `"unknown"` and can warn to check the original chat.
 Physical audio and end-to-end Live remain unverified on stock 2.6.5.
-See [Desktop 2.6.5 plugin installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
+See [Desktop 2.6.5 plugin installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app).
 
 Stay in the current chat. There is no Voice side panel or button row
 below the composer. Ctrl+Alt+V toggles manual dictation. Ctrl+Alt+L
@@ -26,32 +23,32 @@ toggles Live. The animated blue-white orb belongs only to active Live.
 
 | State | Microphone | Blue button |
 | --- | --- | --- |
-| At rest | microphone; hover, press and keyboard focus answer | still waveform |
+| At rest | microphone | still waveform: Start Live |
 | Opening the microphone | spinner | hidden |
-| Recording | red stop square with a slow halo | hidden |
+| Recording | red stop square with a slow pulse: Finish dictation | hidden |
 | Writing the words | spinner | hidden |
-| Live connecting | greyed out | spinner; pressing it again cancels |
-| Live listening | mutes the microphone | bars breathe |
-| Live thinking | mutes the microphone | light travels along the bars |
-| Live speaking | mutes the microphone | bars move quickly |
-| Microphone muted | solid red, crossed out | bars hold still, dimmed |
+| Live connecting | greyed out | spinner: Cancel Live |
+| Live listening, thinking or speaking | mutes the microphone | moving waveform, a stop square under the pointer: End Live |
+| Microphone muted | red, crossed out | faint, still waveform: End Live |
 | Live ending | greyed out | spinner; it takes no press |
 
-Pointing at the blue button during a call turns the bars into a stop square,
-because that is what a press does. With reduced motion everything
-holds still, the ring of a wait too, and the words above the message box say
-what is happening.
-These states follow the
-voice controls of OpenAI's Codex app: a cancel while it connects, a stop while
-it runs, a spinner while it ends, and a solid red muted microphone.
+Both show their name on hover and to screen readers. The words above the
+message box and above the orb say what is happening. A cancel while it
+connects, a stop while it runs and a spinner while it ends follow the voice
+controls of OpenAI's Codex app.
 
-Send, Stop and the blue button share one place, so while the agent works or
-words are typed the blue button is hidden. Ctrl+Alt+L still starts and ends Live
+The blue waveform, Send and Stop share one place, so only one of them shows.
+The waveform has it while the message box is empty and the agent is idle. With
+words or an attachment in the box Send has it, and while the agent works Stop
+has it, during a call too. Ctrl+Alt+L still starts and ends Live
 then, also in a chat that is working, and Settings can end it. What you say goes
 to the running reply at once; if that reply ends without reading it, the chat
 starts on it by itself. After you press Stop,
 Voice starts nothing for you; OpenCode's own Stop may still read a message that
 already waits.
+
+A second, fainter microphone beside Send is OpenCode's own. It appears only
+where the separate Hex app is installed.
 
 On a new Git chat, Desktop normally uses Ctrl+Alt+L to cycle the working
 location. With Voice enabled, the default yields to Live only when the
@@ -86,15 +83,10 @@ Turning reply sound off during the opening tone silences it immediately.
 It does not cancel Live or mute the microphone.
 Desktop checks the selected chat and audio document before dispatch.
 
-While Live is on, the small orb sits above the message box. The patched
-session composer reserves space for it above everything that stands on the
-message box, so the Goal and Subagents tabs, the queue and the to-do list
-stay where they were, and the transcript scrolls clear of the status and orb.
-The space stays stable during focus changes and disappears on
-End. Manual dictation and idle chats reserve no space. The Voice overlay
-uses the measured bounds of the composer and its tabs, not the center of the window, so
-opening the sidebar or adding lines to a draft moves the cloud with the
-input without moving the audio document to another window. When the
+While Live is on, the small orb sits in the middle of the window, above a
+one-line message box and the tabs that stand on it (Goal, Subagents). It does
+not follow a taller draft or an open sidebar, and it covers what is behind it
+in the transcript. Manual dictation and idle chats show no orb. When the
 Desktop window loses focus, the audio document stays mounted in the chat.
 A compact always-on-top window shows a visual-only cloud with return,
 microphone and speaker controls. It has no audio capture channel.
@@ -124,10 +116,8 @@ one separately authorized visible real left click on a disposable 2.6.4
 build did verify Windows foreground return and pop-out dismissal
 ([evidence](planning/evidence/rust-pwa/windows-return.md)).
 
-`native/desktop-composer.patch` adds opt-in controls to the existing
-composer, including a new chat before it has a session ID. The packaged plugin supplies the microphone and waveform
-icons and hidden actions. A separate End action exists only during
-confirmed Live. A stale Start action cannot send the draft or end a call.
+The plugin draws both buttons in the stock message box, including a new chat
+before it has a session ID. A stale Start action cannot send the draft or end a call.
 The host keeps its own Send and Stop handlers. No host patch is
 installed by the plugin or verified by a stock Desktop command test.
 Send or Stop replaces the blue waveform, even during Live. The mic
@@ -364,6 +354,14 @@ never changes the model, and requires readable idle status at start and
 again before dispatch. End cancels unfinished checks and never interrupts
 running model work. For a waiting message, Live checks its acknowledged
 ID against the original session's inbox and withdraws only that user item.
+In a working chat several spoken turns can be acknowledged and waiting at
+once. Both Desktop bindings (`src/native_live.ts` and `src/native_live_ctx.ts`)
+keep every acknowledged ID they own (bounded to the newest 64), so End
+withdraws each still-waiting turn by its exact ID and returns confirmed
+unsent words once, in speaking order. A turn stops being owned once a
+withdrawal has been attempted, whatever its outcome, so it is never
+withdrawn twice. A later acknowledgement no longer replaces an earlier one (card
+`my41zycr-cx-olykqd`).
 The native server can return 204 even when delivery won the race. Live
 therefore checks the inbox again and looks up the exact history ID before
 treating withdrawal as successful. Unknown results do not trigger a retry.

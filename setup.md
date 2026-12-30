@@ -10,15 +10,14 @@ stack. For Arch and Ubuntu, follow [Linux setup](#linux-setup-arch-and-ubuntu).
 
 On stock OpenCode Desktop 2.6.5, Voice loads from global discovery as a
 Psychoscript GUI plus the plugin's server half (RPC `tui-voice.desktop`).
-Follow [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app)
+Follow [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app)
 for the release install (`tools/install_desktop_release.py`), reload and
 verification; that path needs no native server patch.
 
-To get the microphone and Live buttons **inside the message box** on Windows,
-follow [Buttons in the message box](docs/NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
-It builds the installed OpenCode version with three small patches, keeps a
-backup of the stock app and can be undone with one command. An OpenCode update
-removes the buttons until it is repeated.
+The microphone and Live buttons **inside the message box** need OpenCode
+Desktop 2.6.6 or newer and nothing else. Never install a patched Desktop for
+them: it turns OpenCode's updates off. If an older Voice setup did,
+[go back to the stock app](docs/NATIVE-INSTALL.md#updates-unavailable-going-back-from-the-voice-build-windows).
 
 For the opt-in Rust Voice extension, use a separate **isolated** source
 build of the native server 2.6.3. Follow
@@ -137,9 +136,9 @@ device listed and the first one is the automatic choice.
   that `/api/plugin` reports `tui-voice` with `server`, `tui` and `gui`
   features active and that **Settings → Voice** shows the Voice page;
   then run the RPC checks in
-  [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
-  The inline composer buttons require the companion host patch and are
-  not expected on a stock build.
+  [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app).
+  On Desktop 2.6.6 or newer, the message box shows Voice's microphone and,
+  while it is empty and the agent rests, the blue Live button.
 - **Terminal-only `cli.json`:** inspect the file for one Voice checkout entry
   and check that the checkout is not also discovered. With owner approval,
   confirm a fresh TUI outside the checkout shows one Voice footer panel.
@@ -226,7 +225,7 @@ Changing the registration method means removing the old one, never leaving both.
 4. **Build only in an inactive checkout.** Terminal-only setup needs no
    Node.js build. On Desktop 2.6.5, build and install the verified release
    with `tools/build_voice.py` and `tools/install_desktop_release.py` as in
-   [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app);
+   [Desktop 2.6.5 plugin installation](docs/NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app);
    do that in the active checkout only when the owner approved installation.
    To run the local Node checks from source, use Node.js 24 LTS and npm
    (`node --version`, `npm --version`). On Arch use

@@ -9,7 +9,8 @@ import { resolveVoiceRuntime } from "../src/plugin_runtime.ts"
 import { desktopChannel } from "../src/desktop_channel.ts"
 import { desktopRpcHandlers } from "../src/desktop_rpc.ts"
 import { createDesktopAuth } from "../src/desktop_auth.ts"
-import { releaseDesktopRuntime } from "../src/desktop_runtime.ts"
+import { acquireDesktopRuntime, releaseDesktopRuntime } from "../src/desktop_runtime.ts"
+import voicePlugin from "../src/index.ts"
 import { nativeDraft } from "../src/native_draft.ts"
 import { nativeLiveContext } from "../src/native_live_ctx.ts"
 
@@ -329,6 +330,47 @@ test("plugin-context Live sends a pinned spoken turn and reports delivery and co
   await live.prompt("Second turn", { id: second })
   assert.equal(await live.isPending(second), true)
   assert.equal(await live.cancelPending(second), "cancelled")
+
+  let sends = 0
+  const signals = []
+  ctx.session.inbox.list = async input => {
+    assert.equal(input.sessionID, sessionID)
+    signals.push(input)
+    return pending
+  }
+  ctx.session.prompt = async input => {
+    assert.equal(input.sessionID, sessionID)
+    sends++
+    throw Error("lost reply")
+  }
+  for (const outcome of ["pending", "delivered", "foreign", "ambiguous", "envelope", "unavailable"]) {
+    const id = live.newInboxID()
+    const reads = signals.length
+    assert.equal(await live.readAdmission(id), "unknown")
+    assert.equal(signals.length, reads)
+    await assert.rejects(live.prompt("Lost", { id }))
+    await assert.rejects(live.prompt("Again", { id }), /Unowned/)
+    const queued = outcome === "pending" || outcome === "envelope"
+    pending = queued ? [{id, sessionID}] :
+      outcome === "foreign" ? [{id, sessionID:"elsewhere"}, {id:"other"}] : []
+    ctx.session.message.get = async input => {
+      assert.deepEqual(input, {sessionID, messageID:id})
+      if (outcome === "pending") throw Object.assign(Error("missing"), { _tag:"MessageNotFoundError", status:404 })
+      if (outcome === "envelope") return {error:"offline"}
+      if (outcome === "ambiguous") throw Error("offline")
+      return {id, type:"user", sessionID:outcome === "delivered" ? sessionID : "elsewhere"}
+    }
+    if (outcome === "unavailable") delete ctx.session.inbox.list
+    assert.equal(await live.cancelPending(id), "unknown")
+    assert.equal(await live.readAdmission(id), queued ? "pending" : outcome === "delivered" ? "delivered" : "unknown")
+    if (queued) {
+      assert.equal(await live.isPending(id), true)
+      assert.equal(pending.length, 1)
+      assert.equal(await live.cancelPending(id), outcome === "pending" ? "cancelled" : "unknown")
+      assert.equal(pending.length, 0)
+    }
+  }
+  assert.equal(sends, 6)
   assert.equal(pending.length, 0)
   lifetime.abort()
   stream.close()
@@ -588,4 +630,31 @@ test("Live history read failures stay unknown while a genuine 404 proves cancell
   await live.prompt("Second", { id: second })
   message = () => { throw Object.assign(Error("missing"), { _tag: "MessageNotFoundError", status: 404 }) }
   assert.equal(await live.cancelPending(second), "cancelled")
+})
+
+// Card my51zxdy-1s-cfc9ru: OpenCode loads the plugin once per location and closes locations on their own (an idle
+// project, or a watched plugin file rebuilding them one by one). Closing one location stopped the dictation another
+// location's window was recording, because every instance released the shared runtime.
+test("closing one location's plugin instance keeps the shared runtime and its dictation; the last one closes it", async t => {
+  await releaseDesktopRuntime()
+  t.after(() => releaseDesktopRuntime())
+  const warn = console.warn
+  console.warn = () => {}
+  t.after(() => { console.warn = warn })
+  const dispose = [await voicePlugin.setup({}), await voicePlugin.setup({})]
+  let closed = 0
+  const fake = { channel: {}, drafts: {}, preview: {}, async close() { closed++ } }
+  assert.equal(await acquireDesktopRuntime(() => fake), fake)
+  await dispose[0]()
+  await dispose[0]()
+  assert.equal(closed, 0, "one location closing must not stop the shared runtime")
+  assert.equal(await acquireDesktopRuntime(() => { throw Error("must reuse the running runtime") }), fake)
+  // A location rebuilt while the other still holds: the new instance shares the same runtime.
+  const rebuilt = await voicePlugin.setup({})
+  await dispose[1]()
+  assert.equal(closed, 0)
+  await rebuilt()
+  assert.equal(closed, 1, "the last instance closes the runtime")
+  const next = { channel: {}, drafts: {}, preview: {}, async close() {} }
+  assert.equal(await acquireDesktopRuntime(() => next), next)
 })

@@ -13,3 +13,4 @@
 **Limit:** after an edit in the middle of a phrase, a word the recognizer then corrects can appear once more.
 
 Evidence: `tests/desktop_helper_capture.test.mjs`, `tools/helper_capture_smoke.mjs`.
+A cleaned marker and a missing final both yielded empty text. Carry an explicit retraction flag only for the marker so the composer can remove its remaining suffix without losing edits.

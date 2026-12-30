@@ -23,8 +23,10 @@ cannot start says why.
   Microphone → Let desktop apps access your microphone**.
 - "Voice did not get ready in time": open **Settings → Voice**. If the page
   reports local speech unavailable, repair it with `python setup_stack.py --install`.
-- The buttons themselves are missing: an OpenCode update puts the original app
-  files back. See [Buttons in the message box](NATIVE-INSTALL.md#buttons-in-the-message-box-windows).
+- The buttons themselves are missing: they need OpenCode Desktop 2.6.6 or
+  newer. The blue one hides while words are typed or the agent works.
+- OpenCode says "Updates unavailable": an older Voice setup replaced the app.
+  See [going back](NATIVE-INSTALL.md#updates-unavailable-going-back-from-the-voice-build-windows).
 
 ## Desktop: Live says "listening" but nothing is sent, or asks to reopen OpenCode
 

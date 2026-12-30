@@ -1,48 +1,44 @@
 # Native Voice installation
 
-The plugin installation below works on the stock app. The microphone and
-Live buttons inside the message box need a patched Desktop build: see
-[Buttons in the message box](#buttons-in-the-message-box-windows). The
-source build instructions at the end are for the 2.6.3 server.
+The plugin installation below works on the stock app, buttons in the
+message box included. The source build instructions at the end are for the
+2.6.3 server.
 
-## Buttons in the message box (Windows)
+## Buttons in the message box
 
-OpenCode has no way for a plugin to add these buttons, so they come from
-three small patches to OpenCode's own source: `native/desktop-composer.patch`,
-`native/desktop-return.patch` and `native/desktop-reply.patch`. They fit
-Desktop 2.6.6 (`bd15a6c20e7fc1af357e209f5627f184e644c40c`).
+Nothing to install: on OpenCode Desktop 2.6.6 or newer (plugin contract 1.22)
+Voice adds the microphone and the blue Live button to the message box itself,
+through the `composer.toolbar` slot. The microphone stands on the right; the blue
+waveform, Send and Stop share the one place beside it.
+[What each look means](DESKTOP-CONTROLS.md#what-the-two-buttons-show).
 
-1. Build the version that is installed. This installs nothing:
-   `powershell -NoProfile -File tools/build_desktop.ps1 -Work <empty folder>`.
-   It needs git, rustup, the Visual Studio C++ build tools and about 25 GB,
-   and takes 15 to 30 minutes.
-2. Run the install command it prints. The installer refuses a build of
-   another version, backs up the signed stock files to
-   `%LOCALAPPDATA%\tui-voice\desktop-stock`, closes Desktop, swaps
-   `opencode-desktop.exe` and `opencode-desktop.dll`, and starts it again.
-   If Desktop does not stay open, the previous files go back. Chats run in
+### "Updates unavailable": going back from the Voice build (Windows)
+
+Until 2026-12-30 the buttons needed a locally patched Desktop. Such a build is
+not signed by OpenCode's makers, so OpenCode turns its own updates off and
+Settings says "Updates unavailable". To get updates back:
+
+1. `powershell -NoProfile -File tools/install_desktop_build.ps1 -Status`.
+   `stock` means there is nothing to do.
+2. When it says `voice`, run the same script with `-Restore`. It closes
+   Desktop, puts back the signed files kept in
+   `%LOCALAPPDATA%\tui-voice\desktop-stock` and starts it again. Chats run in
    OpenCode's separate service and keep running. Save open drafts first.
-3. Check: `tools/install_desktop_build.ps1 -Status` prints
-   `installed: voice 2.6.6`, and the message box shows the microphone and,
-   when it is empty and idle, the blue Live button. [What each look means](DESKTOP-CONTROLS.md#what-the-two-buttons-show).
+   Without a backup, or when it is of another version, reinstall OpenCode.
+3. Check for updates in OpenCode's Settings.
 
-**Going back:** `tools/install_desktop_build.ps1 -Restore`, or reinstall
-OpenCode.
+`tools/build_desktop.ps1` and the `native/desktop-*.patch` files stay for
+work on the patches. `-Install` refuses unless `-WithoutUpdates` is given.
 
-**When OpenCode updates itself**, the update installs stock files, so the two
-buttons disappear. Voice still works through its shortcuts and Settings page.
-`-Status` then says `stock`. Repeat steps 1 and 2 for the new version. If a
-patch no longer fits, the build stops and names it; refit it, never force it.
-Setting `OPENCODE_DISABLE_AUTOUPDATE=1` keeps the buttons, but also stops
-OpenCode's fixes and security updates, so it is not set by default.
+**What the stock app does differently from that build.** The orb stands at a
+fixed height in the middle of the window instead of following the message box,
+and the transcript keeps no space free for it. Where the separate Hex app is
+installed, OpenCode's own microphone stands between ours and Send; the waveform
+then covers that microphone, and a greyed-out Send stays in view.
 
-**Limits.** The local build is not signed by OpenCode's makers. It uses the
-`release-thin` profile without profile-guided optimisation, so it can be a
-little slower than the stock app.
+## OpenCode Desktop 2.6.5 plugin (stock app)
 
-## OpenCode Desktop 2.6.5 plugin (current stock app)
-
-The same steps apply to Desktop 2.6.6, the current version.
+The same steps apply to Desktop 2.6.6 and 2.7.0.
 
 OpenCode Desktop 2.6.5 loads Voice as a global plugin without a native
 server listener. Register the checkout once in the global
@@ -59,7 +55,7 @@ speech stack installed with `setup_stack.py`.
   token returns `{status: 403, body: {error: "desktop-auth"}}`. `status`
   has no side effects and reports the broker's ephemeral `desktopPort`.
 - **Window half.** `"./gui-experimental"` points at the Psychoscript
-  manifest `gui/plugin.toml` (contract 1.21, entry `init.js`; the
+  manifest `gui/plugin.toml` (contract 1.22, entry `init.js`; the
   `network` capability covers the loopback token fetch). The window calls
   `Server.RpcAsync("tui-voice.desktop", "status", ...)`, fetches the token
   from `http://127.0.0.1:<desktopPort>/voice-token` through `Http.FetchAsync`,
@@ -122,12 +118,9 @@ Verify, without a physical microphone:
 
 Stated limits on stock Desktop 2.6.5:
 
-- The inline composer microphone and waveform buttons, the reserved Live
-  space and composer-anchored orb placement come from
-  `native/desktop-composer.patch` (see above). A stock install has the Settings page,
-  commands and shortcuts (`Ctrl+Alt+V`, `Ctrl+Alt+L`, `Ctrl+Alt+M`,
-  `Ctrl+Alt+S`), message-menu actions and the overlay contribution
-  without those inline controls.
+- The reserved Live space and an orb that follows the message box came from
+  `native/desktop-composer.patch` and are not in the stock app. The two
+  buttons are, from 2.6.6 on.
 - The plugin server context exposes `session.get`, `session.prompt`,
   `session.instructions`, `provider.get`, `model.list` and
   `event.subscribe`, but not `session.active`, `session.inbox` or
@@ -154,11 +147,9 @@ or restart is implied.
 
 ### Desktop source and server source are separate
 
-The server installer does not change the Desktop executable. For Desktop use
-`tools/build_desktop.ps1` as described in
-[Buttons in the message box](#buttons-in-the-message-box-windows). The three
-patches provide the composer slot, parent-window focus request and
-per-message completion check.
+The server installer does not change the Desktop executable. The three
+`native/desktop-*.patch` files are no longer needed for Voice's buttons: see
+[Buttons in the message box](#buttons-in-the-message-box).
 
 Never distribute `desktop-offscreen-test.patch` or the disposable
 snapshot runner's test hooks. [Testing](TESTING.md) describes guarded
@@ -280,7 +271,10 @@ The test supplies a synthetic HTTPS authority and manually carries the
 cookie. It does not verify a public tunnel, iPhone or packaged server.
 
 An authenticated location reload stops Desktop capture and playback before
-rebuilding the locations. New requests are unavailable until the last
+rebuilding the locations when it closes every location first. While any
+location still holds the shared Voice runtime (locations closed and rebuilt
+one at a time, as on a watched plugin file change), the runtime and a
+dictation in progress keep running (card `my51zxdy-1s-cfc9ru`). New requests are unavailable until the last
 overlapping reload finishes. Start Live again explicitly; old keys cannot
 resume a call. Initial Live setup waits for provider discovery before
 reading the model list, retrying only a missing provider (404) up to

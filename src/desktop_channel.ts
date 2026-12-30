@@ -307,7 +307,7 @@ export function desktopChannel(origin: string, drafts: ReturnType<typeof nativeD
         if (owner !== current) return reply(409)
         clearTimeout(timer)
         owner = undefined
-        return reply(200, { text })
+        return reply(200, current.link.retract ? { text, retract: true } : { text })
       } catch {
         await stop()
         return reply(409)

@@ -35,8 +35,19 @@ only from its active, ready `about:srcdoc` embed on a local writable
 connection. It targets the local server explicitly. Closing the embedded document
 cancels the run, including one that finishes opening after close.
 
-Location reload waits for capture and playback to close, including any
-close already underway. An expired capture grant cannot send more audio.
+OpenCode loads the server plugin once per location, but the channel, its
+capture and playback are one shared runtime for the whole server process.
+Each plugin instance holds it (`holdDesktopRuntime`), and the runtime closes
+only when the last instance lets go, as the auth broker beside it already
+did. OpenCode closes locations on its own: an idle project, or a change to
+any watched plugin file, which rebuilds the locations one after another.
+Before card `my51zxdy-1s-cfc9ru`, every instance released the runtime when
+its location closed, so editing any plugin's source, or closing an
+unrelated project, stopped a dictation in progress with "Check local speech
+and the chat before retrying".
+
+When every location closes, location reload waits for capture and playback
+to close, including any close already underway. An expired capture grant cannot send more audio.
 Its private cleanup handle can still wait for that worker to exit, never
 cancel a newer worker. If cleanup fails, requests receive 503 until a
 later reload confirms cleanup. That retry does not replay speech or

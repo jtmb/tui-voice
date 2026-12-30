@@ -60,19 +60,21 @@ microphone or shows a window.
 - `node --test tests/desktop_helper_capture.test.mjs tests/helper_pipe.test.mjs`
   presses the buttons in the host stub, with a page that never answers and
   with no page at all, against the real server channel. Part of `npm run check`.
-- `VOICE_BUILD_EXE=<Voice build of opencode-desktop.exe> node tests/button-press.mjs <out dir> <state>[:light] ...`
+- `VOICE_OFFSCREEN_EXE=<opencode-desktop.exe, 2.6.6 or newer> node tests/button-press.mjs <out dir> <state>[:light] ...`
   (Windows) clicks the real buttons of the real app off-screen and fails
   unless the drawn window matches. States: idle, recording, drafted, live,
   muted, ended, device, unready, opening, writing, starting, stopping,
   thinking, speaking, hover-mic, press-mic, focus-mic, hover-live, press-live,
-  focus-live, hover-end, working, working-live, and for words while speaking
+  focus-live, working, working-live, and for words while speaking
   writes (message box), says, says-long and sends (beside the orb). A state that is compared
   with another (press-mic with hover-mic, for example) needs that one earlier
   in the same run. It also draws each button twice, a moment apart: a spinner must
-  turn, listening and speaking must move, and with `VOICE_REDUCED=1`
-  nothing may move. The tabs above the message box must keep their distance
+  turn, and with `VOICE_REDUCED=1`
+  nothing may move. The microphone must stand beside Send, and the waveform must cover Send
+  completely or not be there at all (`attached` checks a note without words). The tabs above the message box must keep their distance
   during a call. `VOICE_SIZE=560x800` draws a narrow window. The
-  two working states show a busy agent with its own tab. Only the answers of the server half are made up. The orb shows as a test pattern, because the off-screen renderer has no
+  two working states show a busy agent with its own tab. Only the answers of the server half are made up. `tests/settings-appearance.mjs` draws the same buttons for each
+  phase in both themes (its `box…` states). The orb shows as a test pattern, because the off-screen renderer has no
   browser engine. This check catches what the stub cannot, such as a layout
   property the app rejects.
 - `node tools/helper_capture_smoke.mjs` runs the real channel, helper, ffmpeg

@@ -1,7 +1,7 @@
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
 const release = require("./release")
-const { composerControls, microphoneClock, dictationDraft } = require("./composer-controls")
+const { composerControls, microphoneClock, dictationDraft, finalEdit } = require("./composer-controls")
 
 // Native Embeds takes an RGBA byte string, not CSS var() or a theme name.
 // Both windows must let the chat show through outside the circular canvas.
@@ -9,6 +9,8 @@ const transparentSurface = { red: 0, green: 0, blue: 0, alpha: 0 }
 function embedColor({ red, green, blue, alpha }) {
   return "#" + [red, green, blue, alpha].map(channel => channel.toString(16).padStart(2, "0")).join("")
 }
+// Voice's own blue, the same in both themes. White on it passes 4.5:1.
+const LIVE = { blue: "#2973DA", hover: "#3F84E4", press: "#1F5FB8", ink: "#FFFFFF", quiet: "#FFFFFF80" }
 const orbBackground = embedColor(transparentSurface)
 
 // The speech helper sends a single WAV in independently encoded blocks.
@@ -159,13 +161,14 @@ module.exports = plugin.defineWindow(ctx => {
     if (next !== undefined) writeDraft(current, next)
   }
   Composer.TextChanged?.Connect(text => entries.forEach(entry => { if (routed(entry)) entry.draft?.seen(text) }))
-  function appendDraft(entry, text, draft) {
-    if (!text.trim() || disposed) return
+  function appendDraft(entry, text, draft, retract) {
+    if (disposed) return
+    const edit = finalEdit(text.trim(), draft, retract)
+    if (!edit) return
     const { sessionId, directory } = entry
     const item = pending.get(sessionId) || { sessionId, directory, edits: [] }
     if (item.directory !== directory) return
-    item.edits.push(current => draft ? draft.edit(current, text.trim(), true) ?? current
-      : current + (current && !/\s$/.test(current) ? " " : "") + text.trim())
+    item.edits.push(edit)
     pending.set(sessionId, item)
     flush()
   }
@@ -268,10 +271,6 @@ module.exports = plugin.defineWindow(ctx => {
   function cancel(entry) {
     const wasLive = entry.live
     entry.clock = undefined
-    entry.finishCommand?.Withdraw()
-    entry.finishCommand = undefined
-    entry.endCommand?.Withdraw()
-    entry.endCommand = undefined
     if (entry.live) {
       entry.live = false
       thinking = false
@@ -455,17 +454,6 @@ module.exports = plugin.defineWindow(ctx => {
         entry.generation++
         cancel(entry)
       }
-      if (entry.phase === "recording" && !entry.live && !entry.finishCommand) {
-        entry.finishCommand = ctx.AddCommand({id:"toolbar-finish", title:"Finish dictation", hidden:true,
-          run() { if (entry.phase === "recording" && currentCapture() === entry) toggle() }})
-      } else if (entry.phase !== "recording" && entry.finishCommand) {
-        entry.finishCommand.Withdraw()
-        entry.finishCommand = undefined
-      }
-      if (entry.live && data.phase === "live" && !entry.endCommand) {
-        entry.endCommand = ctx.AddCommand({id:"toolbar-end", title:"End Live", hidden:true,
-          run() { if (entry.live && currentCapture() === entry) endLive() }})
-      }
       if (["live","live-stopped","error","idle"].includes(data.phase)) entry.requested = false
       if (typeof data.muted === "boolean") entry.muted = data.muted
       if (entry.live && entry.phase === "live") {
@@ -537,14 +525,13 @@ module.exports = plugin.defineWindow(ctx => {
         cancel(entry)
         return respond({ok:false})
       }
-      // A submitted finish has no live microphone. Its result belongs to
-      // the original window/chat even if Desktop unmounts the hidden panel.
+      // Finish stays with the original chat after panel unmount.
       if (op !== "finish" && (entries.get(k) !== entry || !trusted(entry))) return cancel(entry)
       if (op === "frame" && res.json.interrupt && (routed(entry) || retained(entry))) stopAudio()
       if (op === "finish") {
         entry.handle = undefined
         if (typeof res.json.text !== "string") throw Error("No draft")
-        appendDraft(entry, res.json.text, entry.draft)
+        appendDraft(entry, res.json.text, entry.draft, res.json.retract === true)
         forget(entry)
         respond({ ok: true, text: res.json.text })
       } else if (starting || op === "unmute") {
@@ -659,16 +646,17 @@ module.exports = plugin.defineWindow(ctx => {
         ...(words ? [ui.col({key:"words", align:"center", px:12, py:6, radius:8, fill:"surface-1", maxW:520},
           [ui.text(words, {key:"words-text", textAlign:"center", wrap:true, label:"You said: "+words})]), ui.col({ h:6, shrink:false }, [])] : []),
         ...(visible ? [ui.text(status)] : []),
-        ...(entry.embed ? [ui.embed({ key:"audio", embed:entry.embed, w:size, h:size, maxW:size, maxH:size,
-          radius:size/2, label:visible ? "Live voice" : "Voice audio" })] : []),
-        ui.col({ h:128, shrink:false }, []),
+        // Between calls the page only plays sound. Desktop paints it as a short line, wider than
+        // asked, so its box cuts it to one point and fades it. The box stays, or the page reloads.
+        ...(entry.embed ? [ui.col({key:"audio-box", w:size, h:size, shrink:false, clip:size/2, opacity:visible ? 1 : .01}, [
+          ui.embed({ key:"audio", embed:entry.embed, w:size, h:size, maxW:size, maxH:size,
+            radius:size/2, label:visible ? "Live voice" : "Voice audio" })])] : []),
+        // Clear of a one-line message box and the tabs that stand on it (Goal, Subagents).
+        ui.col({ h:160, shrink:false }, []),
       ])
     },
   })
-  // The message box draws its two buttons from this one hidden command. Its title
-  // is the phase: a spinner while Voice opens, writes or ends, movement while it
-  // listens or speaks. Without the patched Desktop nobody reads it.
-  let stateCommand, stateSaid = ""
+  // What the two message-box buttons show.
   function composerState() {
     const live = Array.from(entries.values()).find(entry => entry.live || entry.requested)
     if (live) {
@@ -681,15 +669,78 @@ module.exports = plugin.defineWindow(ctx => {
     const phase = Array.from(entries.values()).find(entry => routed(entry) && entry.phase)?.phase
     return phase === "opening" ? "opening" : phase === "recording" ? "recording" : phase === "finishing" ? "writing" : ""
   }
-  function sayState() {
-    const next = disposed ? "" : composerState()
-    if (next === stateSaid) return
-    stateSaid = next
-    stateCommand?.Withdraw()
-    stateCommand = next ? ctx.AddCommand({id:"toolbar-state", title:next, hidden:true, run() {}}) : undefined
+  // Voice's two buttons, in the message box's own row of controls. The Live waveform, Send and
+  // Stop share one place (rules.md): the waveform covers a Send that cannot be pressed, and gives
+  // way as soon as there is something to send or stop. Ctrl+Alt+L works then.
+  const canOfferLive = () => (Composer.IsEmpty ? Composer.IsEmpty() : !(Composer.Text?.() || "").trim()) && !Sessions.Routed()?.busy
+  // The waveform's bars [height, breathing seconds, speaking seconds]: still at rest, slow while
+  // it listens, lively while it speaks, a travelling light while the model works.
+  const BARS = [[4, 1.5, .42], [9, 1.9, .51], [14, 1.7, .6], [7, 2.1, .47], [4, 1.6, .55]]
+  const bars = (doing, muted) => ui.row({key:"bars", gap:1, align:"center"}, BARS.map(([h, slow, fast], i) => ui.box({
+    key:"bar-" + i, w:2, h, radius:1, fill:muted && doing === "listening" ? LIVE.quiet : LIVE.ink,
+    ...(doing === "speaking" ? {loop:"blink:" + fast + ":0.3"} : doing === "thinking" ? {loop:"blink:" + (1.1 + i * .12) + ":0.35"}
+      : doing === "listening" && !muted ? {loop:"blink:" + slow + ":0.55"} : {}) })))
+  const messageBoxSlot = {
+    id: "message-box", at: "composer.toolbar",
+    render() {
+      const [doing, muted] = (disposed ? "" : composerState()).split(" ")
+      const calling = ["listening", "thinking", "speaking"].includes(doing)
+      const between = doing === "starting" || doing === "stopping"
+      const offered = canOfferLive()
+      const round = (key, fill, child) => ui.row({key, w:28, h:28, radius:14, shrink:false, align:"center", justify:"center", fill}, [child])
+      const button = (key, icon, label, props) => round(key + "-box", undefined, ui.iconButton({
+        key, icon, label, help:label, helpSide:"top", variant:"ghost", w:28, h:28, ...props }))
+      const wait = label => round("voice-mic-box", "surface-2", ui.loader({key:"voice-mic", size:14, label, help:label}))
+      const mic = doing === "opening" ? wait("Starting the microphone")
+        : doing === "writing" ? wait("Writing your words")
+        : doing === "recording" ? ui.row({key:"voice-mic-box", w:28, h:28, shrink:false}, [
+          ui.box({key:"halo", pin:{left:0, top:0}, w:28, h:28, radius:14, fill:"status-danger", opacity:.2}, []),
+          ui.box({key:"halo-breath", pin:{left:0, top:0}, w:28, h:28, loop:"blink:1.6:0.1"}, [
+            ui.box({key:"halo-light", w:28, h:28, radius:14, fill:"status-danger", opacity:.25}, [])]),
+          ui.iconButton({key:"voice-mic", icon:"stop", label:"Finish dictation", help:"Finish dictation", helpSide:"top", variant:"ghost",
+            w:28, h:28, color:"status-danger", onPress() {
+              const entry = currentCapture()
+              if (entry?.phase === "recording" && !entry.live) toggle()
+            }})])
+        : button("voice-mic", muted ? "mic-off" : "mic", muted ? "Unmute microphone" : calling ? "Mute microphone" : "Start dictation",
+          {...(muted ? {color:"status-danger", pressed:true} : {}), disabled:between, onPress:() => toolbarAction(true)})
+      const blue = (label, child, press) => ui.row({key:"voice-live", w:28, h:28, radius:14, shrink:false, align:"center", justify:"center",
+        role:"button", label, help:label, helpSide:"top", fill:LIVE.blue, hoverGroup:true,
+        ...(press ? {focusable:true, hover:LIVE.hover, press:LIVE.press, pressScale:.94, onPress:press} : {disabled:true})}, child)
+      const end = () => {
+        if (currentCapture()?.live || Array.from(entries.values()).some(item => item.requested)) endLive()
+      }
+      const spinner = () => ui.icon("live-wait", {key:"live-wait", size:16, color:LIVE.ink, spin:true})
+      const live = !offered ? undefined
+        : doing === "stopping" ? blue("Ending Live", [spinner()])
+        : doing === "starting" ? blue("Cancel Live", [spinner()], end)
+        // Pointing at a running call shows what the press does.
+        : calling ? blue("End Live", [bars(doing, muted), ui.row({key:"live-stop", pin:{left:4, top:4}, w:20, h:20, radius:10,
+          fill:LIVE.hover, revealOnHover:true, align:"center", justify:"center"}, [ui.box({w:10, h:10, radius:2, fill:LIVE.ink}, [])])], end)
+        : !doing ? blue("Start Live", [bars()], () => toolbarAction(false))
+        : undefined
+      // The slot stands before the row's own spacer. Taking all the free room and drawing at its
+      // end puts the microphone beside Send; the waveform reaches over Send and its outline.
+      return ui.row({key:"voice-buttons", grow:1000, minW:28, h:28, align:"center", justify:"end", raise:true}, [mic,
+        ...(live ? [ui.row({key:"voice-over-send", pin:{right:-34.4, top:-2}, w:32, h:32, raise:true, align:"center", justify:"center",
+          fill:ctx.services.Theme?.IsDark() === false ? "bg-base" : "surface-1"}, [live])] : [])])
+    },
   }
+  // Desktop 2.6.6 and 2.7.0 keep the drawn message box when a slot in it asks for a
+  // redraw, but not when one is added. So a changed look adds the slot again.
+  let messageBox, boxLook
+  function drawMessageBox() {
+    const look = disposed ? undefined : composerState() + "|" + canOfferLive()
+    if (look === boxLook) return
+    boxLook = look
+    messageBox?.Withdraw()
+    messageBox = look === undefined ? undefined : ctx.AddSlot(messageBoxSlot)
+  }
+  Composer.TextChanged?.Connect(drawMessageBox)
+  Sessions.Changed?.Connect(drawMessageBox)
+  Sessions.RoutedChanged?.Connect(drawMessageBox)
   function redrawVoice() {
-    sayState()
+    drawMessageBox()
     overlay.Refresh()
   }
   const enabled = ctx.services.Store.Value("readAloud", false)
@@ -1014,16 +1065,16 @@ module.exports = plugin.defineWindow(ctx => {
     return ctx.services.Tabs?.List?.().find(t => t.active && t.server === "local" && !t.sessionId)
   }
   async function activateDraft(live) {
-    if (openingDraft) { openingDraft = undefined; sayState(); return }
+    if (openingDraft) { openingDraft = undefined; drawMessageBox(); return }
     const tab = draftTab()
     const directory = tab && Composer.Directory()
     if (!directory || !tab.id) return refuse("The message box is not ready yet. Try again in a moment.")
     const model = live ? composerModel() : undefined
     if (live && !model) return refuse("Choose a model for this chat, then try again.")
     const token = openingDraft = {live}
-    sayState()
+    drawMessageBox()
     const current = () => !disposed && token === openingDraft
-    const finish = () => { if (current()) { openingDraft = undefined; sayState() } }
+    const finish = () => { if (current()) { openingDraft = undefined; drawMessageBox() } }
     try {
       const result = await Server.RequestAsync("POST","/api/session",{location:{directory},...(live ? {model} : {})},
         {server:"local",timeout:8})
@@ -1113,12 +1164,12 @@ module.exports = plugin.defineWindow(ctx => {
     if (!tab?.id) return refuse("Open the chat in a tab, then try again.")
     if (live && !model) return refuse("Choose a model for this chat, then try again.")
     const token = openingDraft = {live}
-    sayState()
+    drawMessageBox()
     if (!helperCapture) desktopSecret().then(() => { if (helperCapture) prepare() })
     const deadline = Date.now()+8000
     function check(left) {
       if (disposed || token !== openingDraft) return
-      const finish = () => { openingDraft = undefined; sayState() }
+      const finish = () => { openingDraft = undefined; drawMessageBox() }
       // The press was heard. Never leave it without an answer.
       if (!left || Date.now() >= deadline || item.failed) {
         finish()
@@ -1207,8 +1258,6 @@ module.exports = plugin.defineWindow(ctx => {
       command(entry, entry.muted ? "unmute" : "mute")
     } else if (state.right === "live") toggleLive()
   }
-  ctx.AddCommand({id:"toolbar-mic", title:"Voice microphone", hidden:true, run:()=>toolbarAction(true)})
-  ctx.AddCommand({id:"toolbar-live", title:"Voice conversation", hidden:true, run:()=>toolbarAction(false)})
   ctx.AddCommand({ id: "settings", title: "Voice settings", bind: "ctrl+alt+s", slash: { name: "voices" }, run: settings })
   let refreshTimePending = false
   function liveInfo() {
@@ -1607,9 +1656,10 @@ module.exports = plugin.defineWindow(ctx => {
     entries.forEach(entry => { if (entry.embed === embed) redrawVoice() })
     redraw(embed)
   })
+  drawMessageBox()
   ctx.Disposing.Connect(() => {
     disposed = true
-    sayState()
+    drawMessageBox()
     hideFloat()
     stopAudio()
     pending.clear()

@@ -9,6 +9,7 @@ import hostKit from "../test/psychoscript-host.cjs"
 import {speechText} from "../live_controller.ts"
 import {desktopChannel} from "../src/desktop_channel.ts"
 import {nativeDraft} from "../src/native_draft.ts"
+import {boxButton, boxLabel, pressBox} from "./message_box.mjs"
 
 // Tests keep their compact legacy voice handlers; this adapter exercises the
 // Desktop 2.6 RPC call shape and unwraps the server envelope.
@@ -631,6 +632,32 @@ test("recovery only renders allowlisted guidance and never restarts capture",asy
   assert.deepEqual(controls.filter(c=>c==="start"||c==="live"),[])
 })
 
+test("the message box offers Live only while it is empty and the agent rests", async t=>{
+  const {createSignal}=hostKit
+  const TextChanged=createSignal(), Changed=createSignal(), RoutedChanged=createSignal()
+  let text="", busy=false, refreshed=0
+  const {host}=await desktop(t,{
+    Sessions:{RoutedChanged,Changed,Routed:()=>({id:"original",serverId:"local",directory:"demo",busy})},
+    Composer:{Active:()=>true,Directory:()=>"demo",Text:()=>text,TextChanged,Composing:()=>false,Delivery:()=>"send",
+      Model:()=>({providerId:"local",modelId:"fixture"})},
+  })
+  const slot=host.find("AddSlot","message-box"), refresh=slot.Refresh
+  slot.Refresh=(...a)=>{refreshed++;return refresh?.apply(slot,a)}
+  assert.equal(boxLabel(host,"mic"),"Start dictation")
+  assert.equal(boxLabel(host,"live"),"Start Live")
+  text="Typed"
+  TextChanged.Fire(text)
+  assert.equal(boxButton(host,"live"),undefined)
+  assert.equal(boxLabel(host,"mic"),"Start dictation","the microphone stays")
+  text="  "
+  assert.equal(boxLabel(host,"live"),"Start Live")
+  busy=true
+  Changed.Fire({id:"original"})
+  assert.equal(boxButton(host,"live"),undefined,"hidden while the agent works")
+  assert.deepEqual(host.contributionsOf("AddCommand").filter(c=>c.spec.id.startsWith("toolbar-")),[],
+    "an older patched Desktop finds nothing to draw a second pair from")
+})
+
 test("composer rejects stale Live clicks and the shortcut ends Live while typing", async t=>{
   let text = "", composing = false
   const controls = []
@@ -639,19 +666,21 @@ test("composer rejects stale Live clicks and the shortcut ends Live while typing
       Delivery:()=>"send",Model:()=>({providerId:"local",modelId:"fixture"})},
   },(_,body)=>{if(body.control) controls.push(body.control)})
   const phase = (phase,muted=false)=>Message.Fire("original",{v:1,op:"phase",phase,muted})
-  const command = name=>host.find("AddCommand","toolbar-"+name).spec.run()
+  const command = name=>pressBox(host,name)
+  const staleLive = boxButton(host,"live").props.onPress
   phase("idle")
   Message.Fire("original",{v:1,id:1,op:"capabilities"})
   await tick()
   text = "Do not send"
-  command("live")
+  assert.equal(boxButton(host,"live"),undefined,"typed text hides the Live button")
+  staleLive()
   composing = true
   command("mic")
   assert.deepEqual(controls,[])
   composing = false
   command("mic")
   phase("recording")
-  const finish = host.find("AddCommand","toolbar-finish").spec.run
+  const finish = boxButton(host,"mic").props.onPress
   finish()
   phase("idle")
   finish()
@@ -670,7 +699,7 @@ test("composer rejects stale Live clicks and the shortcut ends Live while typing
   assert.equal(text,"Private draft")
 })
 
-for (const action of ["dictate","toolbar-mic"]) test(`home ${action} creates only a local session and waits for its ready composer`, async t=>{
+for (const action of ["dictate","message-box microphone"]) test(`home ${action} creates only a local session and waits for its ready composer`, async t=>{
   const {createSignal}=hostKit
   const RoutedChanged=createSignal(), messages=[], requests=[]
   let chat, text="New draft.", active="draft"
@@ -691,10 +720,11 @@ for (const action of ["dictate","toolbar-mic"]) test(`home ${action} creates onl
       return {ok:true,json:{data:{id:"ses_new"},clones:[]}}
     }},
   },(_,body)=>messages.push(body))
-  host.find("AddCommand","toolbar-live").spec.run()
+  assert.equal(boxButton(host,"live"),undefined)
   await tick()
   assert.equal(requests.filter(r=>r[1]==="/api/session").length,0)
-  host.find("AddCommand",action).spec.run()
+  if(action==="dictate") host.find("AddCommand",action).spec.run()
+  else pressBox(host,"mic")
   await tick()
   assert.equal(chat.id,"ses_new")
   assert.deepEqual(messages,[])
@@ -766,7 +796,7 @@ test("Desktop overlay requires both Live ownership and capture acknowledgement",
   })
   for (const kind of ["AddPanel","AddComposerPill","AddTitlebarItem"])
     assert.equal(host.contributionsOf(kind).length,0,kind)
-  assert.deepEqual(host.contributionsOf("AddSlot").map(c=>c.spec.at),["window.overlay"])
+  assert.deepEqual(host.contributionsOf("AddSlot").map(c=>c.spec.at),["window.overlay","composer.toolbar"])
   const render = () => JSON.stringify(host.find("AddSlot","live-orb").spec.render())
   const hidden = () => assert.doesNotMatch(render(),/Live voice|Listening|"w":79\.2/)
   const phase = value => Message.Fire("original",{v:1,op:"phase",phase:value})
@@ -792,7 +822,7 @@ test("Desktop overlay requires both Live ownership and capture acknowledgement",
   assert.equal(render().match(/Live stopped/g)?.length,1)
   assert.match(render(),/mic and model.*retry/)
   const children = host.find("AddSlot","live-orb").spec.render().children
-  assert.equal(children.at(-1).props.h,128)
+  assert.equal(children.at(-1).props.h,160)
   const dismiss = children[0].children[1].props
   assert.equal(dismiss.text,"Dismiss")
   dismiss.onPress()
@@ -831,7 +861,7 @@ test("failed pop-out leaves the chat intact; a stopped microphone withdraws End 
     }},
   })
   const send=data=>Message.Fire("original",{v:1,...data})
-  const end=()=>host.contributionsOf("AddCommand").some(c=>c.spec.id==="toolbar-end")
+  const end=()=>boxLabel(host,"live")==="End Live"
   const view=()=>JSON.stringify(host.find("AddSlot","live-orb").spec.render())
   send({id:1,op:"live"})
   await tick()

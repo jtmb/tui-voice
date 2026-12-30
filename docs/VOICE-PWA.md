@@ -2,7 +2,7 @@
 
 Design contract for `mxs8y363-0-vmnf48`; implementation status and live
 verification are recorded in [CURRENT-WORK](CURRENT-WORK.md) and
-[Native installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-current-stock-app).
+[Native installation](NATIVE-INSTALL.md#opencode-desktop-265-plugin-stock-app).
 Stock OpenCode Desktop 2.6.5 loads the plugin's Psychoscript GUI and
 server RPC (`tui-voice.desktop`); the inline composer controls and
 composer-anchored layout still need the companion host patch, and the

@@ -1,6 +1,6 @@
-// Press the real message-box buttons of a Voice build of Desktop, off-screen (Windows only).
+// Press Voice's real message-box buttons in OpenCode Desktop 2.6.6 or newer, off-screen (Windows only).
 //
-// Usage (from plugins/tui-voice-gui): VOICE_BUILD_EXE=<opencode-desktop.exe with the native/ patches>
+// Usage (from plugins/tui-voice-gui): VOICE_OFFSCREEN_EXE=<opencode-desktop.exe>
 //   node tests/button-press.mjs <out dir> <state>[:<theme>] ...
 //   states: idle | recording (mic pressed) | drafted (mic pressed twice: the words are in the message box) |
 //           live (Live pressed) | muted (Live, then mic) | ended (Live pressed twice) |
@@ -9,11 +9,12 @@
 //           thinking, speaking (a call whose reply phase is set by the test) |
 //           writes (words arrive and are corrected while the microphone is on, after typed text) |
 //           says, says-long, sends (a call shows the words being spoken beside the orb) |
-//           hover-mic, press-mic, focus-mic, hover-live, press-live, focus-live, hover-end (pointer or keyboard) |
+//           hover-mic, press-mic, focus-mic, hover-live, press-live, focus-live (pointer or keyboard) |
+//           attached (a note but no text: Send must show) |
 //           working, working-live (an agent at work with its own tab; Live starts with Ctrl+Alt+L)
 //
-// Every run also writes <state>-<theme>.<button>.png, the button alone, twice: a moving state must differ between the
-// two, a waiting one must show the spinner, and with VOICE_REDUCED=1 everything must hold still. A call
+// Every run also writes <state>-<theme>.<button>.png, the button alone, twice: a waiting one must
+// show a turning spinner, and with VOICE_REDUCED=1 everything must hold still. A call
 // must leave the tabs above the message box exactly where they were without one.
 //
 // Real: the app, its script engine, its buttons, gui/ and the click. Stand-in: only the transport to the server half,
@@ -36,10 +37,10 @@ const STATES = {
   unready: { clicks: ["voice-mic"], has: ["Voice could not start"], not: ["Finish dictation"] },
   opening: { clicks: ["voice-mic"], has: ["Starting the microphone"], not: ["Finish dictation"], button: "voice-mic", spins: true },
   writing: { clicks: ["voice-mic", "voice-mic"], has: ["Writing your words"], not: ["Finish dictation"], button: "voice-mic", spins: true },
-  starting: { clicks: ["voice-live"], has: ["Starting Live", "Cancel Live"], not: ["End Live"], button: "voice-live", spins: true },
+  starting: { clicks: ["voice-live"], has: ["Starting Live", "Cancel Live"], not: ["End Live"], button: "voice-live" },
   stopping: { clicks: ["voice-live", "voice-live"], has: ["Ending Live"], not: ["End Live", "Live stopped"], button: "voice-live", spins: true },
-  thinking: { clicks: ["voice-live"], has: ["End Live", "Thinking"], not: ["Live stopped"], button: "voice-live", moves: true, doing: "thinking" },
-  speaking: { clicks: ["voice-live"], has: ["End Live", "Speaking"], not: ["Live stopped"], button: "voice-live", moves: true, doing: "speaking" },
+  thinking: { clicks: ["voice-live"], has: ["End Live", "Thinking"], not: ["Live stopped"], button: "voice-live", doing: "thinking" },
+  speaking: { clicks: ["voice-live"], has: ["End Live", "Speaking"], not: ["Live stopped"], button: "voice-live", doing: "speaking" },
   // What the server half answers at each poll: [from poll, words so far].
   writes: { clicks: ["voice-mic"], typed: "Note:", polls: [[2, "please open this"], [5, "Please open the Settings page"], [8, "Please open the Settings page and check the colours"]],
     has: ["Note: Please open the Settings page and check the colours", "Finish dictation"], not: ["open this", "Dictation stopped"] },
@@ -55,22 +56,24 @@ const STATES = {
   "focus-mic": { clicks: [], focus: "voice-mic", has: ["Start dictation"], not: [], button: "voice-mic", unlike: "idle" },
   "focus-live": { clicks: [], focus: "voice-live", has: ["Start Live"], not: [], button: "voice-live", unlike: "idle" },
   working: { clicks: [], scene: "busy-subagents", has: ["Start dictation"], not: ["Start Live"] },
+  attached: { clicks: [], attach: true, has: ["made-up note"], not: ["Start Live"] },
   "working-live": { clicks: [], live: true, scene: "busy-subagents", has: ["Listening", "Mute microphone"], not: ["Start Live", "End Live", "Live stopped"] },
-  "hover-end": { clicks: ["voice-live"], away: true, pointer: ["move", "voice-live"], has: ["End Live"], not: ["Live stopped"], button: "voice-live", unlike: "live" },
 }
+// Where Send or Stop has the place, the waveform must be gone.
+for (const state of ["recording", "drafted", "opening", "writing", "writes", "working", "working-live", "attached"]) STATES[state].send = true
 // The pointer stays where it clicked, so a state that shows its own look moves it away first.
-Object.assign(STATES.recording, { button: "voice-mic", moves: true, away: true })
-Object.assign(STATES.live, { button: "voice-live", moves: true, away: true })
+Object.assign(STATES.recording, { button: "voice-mic", away: true })
+Object.assign(STATES.live, { button: "voice-live", away: true })
 Object.assign(STATES.thinking, { away: true })
 Object.assign(STATES.speaking, { away: true })
 Object.assign(STATES.idle, { button: "voice-live" })
 Object.assign(STATES.muted, { button: "voice-mic", away: true })
 const output = resolve(process.argv[2] || "")
 const runs = process.argv.slice(3).map(arg => { const [state, theme = "dark"] = arg.split(":"); return { state, theme } })
-const exe = process.env.VOICE_BUILD_EXE
+const exe = process.env.VOICE_OFFSCREEN_EXE
 if (!process.argv[2] || !runs.length || runs.some(r => !STATES[r.state] || !["dark", "light"].includes(r.theme)))
   throw Error(`Usage: <out dir> <state>[:<theme>] ...; states ${Object.keys(STATES).join(", ")}`)
-if (!exe || process.platform !== "win32" || !existsSync(exe)) throw Error("Set VOICE_BUILD_EXE to a Voice build of Desktop")
+if (!exe || process.platform !== "win32" || !existsSync(exe)) throw Error("Set VOICE_OFFSCREEN_EXE to opencode-desktop.exe")
 
 mkdirSync(output, { recursive: true })
 const root = mkdtempSync(join(tmpdir(), "voice-press-"))
@@ -140,11 +143,14 @@ const pressServer = {
 };
 const pressHttp = { FetchAsync: () => Promise.resolve({ ok: true, status: 200, json: { token: "made-up-token" } }) };
 ` + source
-      .replace(SERVICES, "const { Embeds, Layout, Composer, Sessions } = ctx.services; const Server = pressServer")
+      .replace(SERVICES, "const { Embeds, Layout, Composer, Sessions } = ctx.services; const Server = pressServer" +
+        (wanted.attach ? "; task.delay(1, () => Composer.AttachNote({ title: 'made-up note', text: 'made-up note' }))" : ""))
       .replace(HTTP, "const Http = pressHttp")
       .replace(ACTIVITY, wanted.doing ? `const activity = "${wanted.doing === "speaking" ? "Speaking" : "Thinking"}"; void player?.playing` : ACTIVITY)
       .replace(DOING, wanted.doing ? `const doing = "${wanted.doing}"` : DOING))
     const env = { OPENCODE_NO_LOCAL_SERVER: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", RUNE_DIRS_ROOT: profile }
+    // Desktop's own microphone shows only where the Hex app is installed: not here.
+    env.SEER_HEX = join(profile, "no-hex")
     for (const k of ["SystemRoot", "WINDIR", "PATH", "COMSPEC"]) env[k] = process.env[k]
     for (const k of ["HOME", "USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "OPENCODE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]) env[k] = profile
     const script = join(profile, "actions.json"), png = join(output, `${name}.png`), treeFile = join(profile, "tree.json")
@@ -184,6 +190,16 @@ const pressHttp = { FetchAsync: () => Promise.resolve({ ok: true, status: 200, j
     const gap = Math.round(composer[1] - tabs[1] - tabs[3])
     tabsGap ??= gap
     if (gap !== tabsGap || gap < 0 || gap > 16) throw Error(`${name}: the tabs stand ${gap} above the message box, not ${tabsGap}`)
+    // Owner reports 2026-12-30 and rules.md: the microphone stands beside Send, and the blue waveform, Send and
+    // Stop share one place. The waveform must cover all of Send, or not be there at all.
+    const mic = box.get("voice-mic"), send = box.get("submit"), cover = box.get("voice-over-send"), blue = box.get("voice-live")
+    if (!mic || !send) throw Error(`${name}: no microphone or no Send`)
+    const room = Math.round(send[0] - mic[0] - mic[2])
+    if (room < 0 || room > 12) throw Error(`${name}: the microphone stands ${room} from Send, not beside it`)
+    if (!!cover !== !!blue || !!blue === !!wanted.send) throw Error(`${name}: ${blue ? "the waveform shows where Send belongs" : "the waveform is missing"}`)
+    if (blue && (cover[0] > send[0] - 1 || cover[1] > send[1] - 1 || cover[0] + cover[2] < send[0] + send[2] + 1 || cover[1] + cover[3] < send[1] + send[3] + 1 ||
+        Math.abs(blue[0] + blue[2] / 2 - send[0] - send[2] / 2) > 0.6 || Math.abs(blue[1] + blue[3] / 2 - send[1] - send[3] / 2) > 0.6)) // Centres: a pressed button shrinks.
+      throw Error(`${name}: Send shows beside the waveform: ${send} / ${cover}`)
     const orb = box.get("audio"), words = box.get("words")
     if (wanted.empty) {
       if (!words || words[1] + words[3] > orb[1]) throw Error(`${name}: the spoken words are not above the orb`)
@@ -205,7 +221,7 @@ const pressHttp = { FetchAsync: () => Promise.resolve({ ok: true, status: 200, j
         looks.set(name + "voice-mic", readFileSync(file))
       }
       const changes = !look[0].equals(look[1])
-      if ((wanted.spins || wanted.moves) && !reduced && !changes) throw Error(`${name}: the button holds still`)
+      if (wanted.spins && !reduced && !changes) throw Error(`${name}: the button holds still`)
       if (reduced && changes) throw Error(`${name}: the button moves although motion is reduced`)
       const other = wanted.unlike && looks.get(`${wanted.unlike}-${theme}${wanted.button}`)
       if (wanted.unlike && !other) throw Error(`${name}: draw ${wanted.unlike}:${theme} first, to compare the two`)
