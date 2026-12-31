@@ -162,6 +162,7 @@ def desktop_panel(output, receipt):
     for name in ("init.js", "plugin.toml"):
         shutil.copyfile(ROOT / "gui" / name, panel / name)
     shutil.copyfile(ROOT / "gui/composer-controls.js", panel / "composer-controls.js")
+    shutil.copyfile(ROOT / "gui/voice-io.js", panel / "voice-io.js")
     (panel / "icons").mkdir()
     for icon in (
         "mic",

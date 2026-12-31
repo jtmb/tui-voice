@@ -18,7 +18,7 @@ async function until(check, stage, timeout = 3000) {
 async function startWindow(t, services = {}) {
   const root = mkdtempSync(join(tmpdir(), "voice-gui-transport-"))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  for (const name of ["init.js", "plugin.toml", "composer-controls.js"]) {
+  for (const name of ["init.js", "plugin.toml", "composer-controls.js", "voice-io.js"]) {
     copyFileSync(new URL("../gui/" + name, import.meta.url), join(root, name))
   }
   writeFileSync(join(root, "release.js"), "module.exports=" + JSON.stringify({

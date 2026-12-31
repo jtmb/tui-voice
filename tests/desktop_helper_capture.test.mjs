@@ -25,7 +25,7 @@ async function until(check, what, timeout=4000) {
 async function setup(t, {embeds="silent", helper=true, live=true, statusAfter=0, refuses, native=false}={}) {
   const root = mkdtempSync(join(tmpdir(),"voice-helper-capture-"))
   t.after(()=>rmSync(root,{recursive:true,force:true}))
-  for (const name of ["init.js","plugin.toml","composer-controls.js"])
+  for (const name of ["init.js","plugin.toml","composer-controls.js", "voice-io.js"])
     copyFileSync(new URL("../gui/"+name,import.meta.url),join(root,name))
   writeFileSync(join(root,"release.js"),"module.exports="+JSON.stringify({html:"synthetic",mini:"synthetic",
     voices:[{value:"heart",label:"Heart",lang:"en-us"}]}))

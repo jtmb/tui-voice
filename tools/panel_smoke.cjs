@@ -14,7 +14,7 @@ function fixtureRelease() {
   const root = mkdtempSync(join(tmpdir(), "voice-panel-"))
   const gui = join(root, "gui")
   mkdirSync(join(gui, "icons"), { recursive: true })
-  for (const name of ["init.js", "plugin.toml", "composer-controls.js"]) {
+  for (const name of ["init.js", "plugin.toml", "composer-controls.js", "voice-io.js"]) {
     copyFileSync(join(project, "gui", name), join(gui, name))
   }
   for (const name of readdirSync(join(project, "gui", "icons"))) {

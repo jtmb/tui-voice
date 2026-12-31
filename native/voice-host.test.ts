@@ -149,7 +149,7 @@ it.live("paired native listener serves the compiled Voice release and limits wor
       if (!home || home !== process.env.USERPROFILE) throw Error("Missing isolated Desktop home")
       const pkg = join(home, "voice-package")
       mkdirSync(join(pkg, "gui", "icons"), { recursive: true })
-      for (const name of ["init.js", "release.js", "composer-controls.js", "plugin.toml", "icons/mic.svg",
+      for (const name of ["init.js", "release.js", "composer-controls.js", "voice-io.js", "plugin.toml", "icons/mic.svg",
         "icons/mic-off.svg", "icons/square-pen.svg", "icons/volume.svg", "icons/volume-off.svg",
         "icons/volume-2.svg", "icons/volume-x.svg", "icons/voice-wave.svg"]) {
         const file = join(dir, "gui", name)

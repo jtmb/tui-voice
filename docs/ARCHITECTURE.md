@@ -26,7 +26,7 @@ worker transport and the Desktop 2.6 per-process token broker
 | `src/index.ts`, `src/desktop_rpc.ts`, `src/desktop_auth.ts`, `src/desktop_runtime.ts` | Desktop 2.6 server half: plugin `tui-voice` registers RPC `tui-voice.desktop` (`request`, `status`), gates `request` on a loopback-issued per-process token, and shares one local channel, preview and worker runtime across locations |
 | `src/native_live_ctx.ts` | Live conversation binding over the plugin context's `session`, `provider`, `model` and `event` APIs |
 | `src/plugin_runtime.ts`, `src/voice_release.ts` | Resolves the local speech stack and the receipt-pinned Voice release (`TUI_VOICE_RELEASE` or the plugin data directory) |
-| `gui/init.js`, `gui/plugin.toml`, `gui/composer-controls.js` | Desktop 2.6 Psychoscript window half (contract 1.21): Settings page, commands, overlay, message menu, the `Server.RpcAsync` client with its loopback token fetch and native `/api/voice-desktop` fallback; `composer-controls.js` is the shared toolbar selector |
+| `gui/init.js`, `gui/plugin.toml`, `gui/composer-controls.js`, `gui/voice-io.js` (reply sound and the server connection) | Desktop 2.6 Psychoscript window half (contract 1.22): Settings page, commands, overlay, message menu, the `Server.RpcAsync` client with its loopback token fetch and native `/api/voice-desktop` fallback; `composer-controls.js` is the shared toolbar selector |
 | `tools/install_desktop_release.py` | Verifies a `build_voice.py` release (receipt hashes, safe names, no extra files or links), installs it idempotently with `receipt.sha256` and copies generated `gui/release.js` |
 | `live_mode.ts`, `live_controller.ts`, `opencode_live.ts` | Live conversation run lifecycle, turn scheduling/barge-in/spoken summary, and the OpenCode v2 adapter (shared by TUI and Desktop) |
 | `package.json` | `.` (server), `./tui` and `./gui-experimental` (`gui/plugin.toml`) entrypoints |
@@ -48,7 +48,7 @@ path. The Desktop half is the `./gui-experimental` export and is loaded by the
 Desktop host; both share the helper, the voice list and the warm workers.
 
 For OpenCode Desktop 2.6, `package.json` exposes `"."` (`src/index.ts`) and
-`"./gui-experimental"` → `gui/plugin.toml` (Psychoscript contract 1.21,
+`"./gui-experimental"` → `gui/plugin.toml` (Psychoscript contract 1.22,
 entry `init.js`). The server half registers RPC `tui-voice.desktop`
 (`request`, `status`) and shares one runtime across locations
 (`src/desktop_runtime.ts`, `src/desktop_channel.ts`). Because any
